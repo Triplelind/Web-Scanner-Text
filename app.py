@@ -1,0 +1,425 @@
+"""Book & Archive Finder desktop application: python3 app.py."""
+
+import csv
+import json
+import queue
+import threading
+import tkinter as tk
+import webbrowser
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from urllib.parse import urlsplit
+
+import search_engine as engine
+
+BG, PANEL, FIELD = "#121917", "#1b2520", "#26332b"
+TEXT, MUTED, ACCENT = "#e7eee5", "#afc0b1", "#c0dd8e"
+DATA = Path.home() / "BookEventFinder"
+KINDS = {"exact": "Exact wording", "translated": "Translated wording", "text": "Related excerpt", "catalog": "Catalog record"}
+MODES = {
+    "exact": ("Exact passage", "Enter a distinctive phrase of 2–24 words.", "it was the best of times"),
+    "related": ("Related texts", "Paste a passage to look for related texts and catalog records.",
+                "The Great Fire of London started in Pudding Lane in 1666 and destroyed much of the city."),
+    "topic": ("Collection search", "Look up a title, author, place, event, or object.", "illuminated manuscript"),
+}
+
+
+def safe_url(value):
+    try:
+        url = urlsplit(value)
+        return url.scheme == "https" and bool(url.hostname)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def csv_cell(value):
+    if isinstance(value, str) and (value.startswith(("\r", "\n", "\t")) or value.lstrip().startswith(("=", "+", "@", "-"))):
+        return "'" + value
+    return value
+
+
+class App:
+    def __init__(self, root, data_dir=DATA, run_search=engine.search):
+        self.root, self.run_search = root, run_search
+        self.saved_path = data_dir / "research_list.json"
+        root.title("Book & Archive Finder")
+        root.geometry("1230x880")
+        root.minsize(965, 815)
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.inbox = queue.Queue()
+        self.busy = False
+        self.results, self.rows = [], []
+        self.saved = self.read_saved()
+        self.mode = tk.StringVar(value="exact")
+        self.language = tk.StringVar(value=engine.LANGUAGES["en"])
+        self.translate = tk.BooleanVar(value=True)
+        self.hint, self.lo = (tk.StringVar() for _ in range(2))
+        self.hi = tk.StringVar(value="1899")
+        self.journals_only = tk.BooleanVar()
+        self.order = tk.StringVar(value=engine.ORDERS["evidence"])
+        self.status = tk.StringVar(value="Ready.")
+        self.summary = tk.StringVar()
+        self.filter = tk.StringVar(value="All evidence")
+        self.show_saved = tk.BooleanVar()
+        self.choices = {key: tk.BooleanVar(value=key != "wikisource") for key in engine.SOURCES}
+        self.report = ""
+        self.style()
+        self.build()
+        self.update_mode()
+        self.render()
+        self.pending = root.after(80, self.poll)
+
+    def style(self):
+        s = ttk.Style(self.root)
+        s.theme_use("clam")
+        s.configure(".", background=BG, foreground=TEXT, font=("TkDefaultFont", 10))
+        s.configure("Panel.TFrame", background=PANEL)
+        s.configure("Panel.TLabel", background=PANEL)
+        s.configure("Muted.TLabel", background=PANEL, foreground=MUTED)
+        s.configure("Header.TLabel", font=("TkDefaultFont", 30, "bold"))
+        s.configure("Index.TLabel", foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
+        s.configure("Section.TLabel", background=PANEL, foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
+        s.configure("Title.TLabel", background=PANEL, font=("TkDefaultFont", 16, "bold"))
+        s.configure("TButton", background=FIELD, padding=(8, 5))
+        s.map("TButton", background=[("active", "#35443a")], foreground=[("disabled", MUTED)])
+        s.configure("Primary.TButton", background=ACCENT, foreground=BG, padding=(12, 8), font=("TkDefaultFont", 11, "bold"))
+        s.map("Primary.TButton", background=[("disabled", FIELD), ("active", "#d4e9ad")])
+        s.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=4)
+        s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, padding=3)
+        s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
+        for widget in ("TRadiobutton", "TCheckbutton"):
+            s.configure(widget, background=PANEL, padding=3)
+            s.map(widget, background=[("active", FIELD)], foreground=[("disabled", MUTED)])
+        s.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT, rowheight=28, borderwidth=0)
+        s.map("Treeview", background=[("selected", "#405639")], foreground=[("selected", "#ffffff")])
+        s.configure("Treeview.Heading", background=PANEL, foreground=ACCENT, padding=6)
+        s.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
+
+    def label(self, parent, text, style="Panel.TLabel"):
+        ttk.Label(parent, text=text, style=style).pack(anchor="w")
+
+    def textbox(self, parent, height, width, state="normal"):
+        return tk.Text(parent, height=height, width=width, wrap="word", bg=FIELD, fg=TEXT,
+                       insertbackground=TEXT, padx=8, pady=5, state=state, relief="flat",
+                       highlightthickness=1, highlightbackground=FIELD, highlightcolor=ACCENT,
+                       font=("TkDefaultFont", 10))
+
+    def build(self):
+        top = ttk.Frame(self.root, padding=(24, 14, 24, 12))
+        top.pack(fill="x")
+        self.label(top, "RESEARCH DESK    /    PUBLIC COLLECTIONS", "Index.TLabel")
+        self.label(top, "Book & Archive Finder", "Header.TLabel")
+        self.label(top, "Trace a passage. Find related works. Inspect the evidence.", "TLabel")
+        body = ttk.Panedwindow(self.root, orient="horizontal")
+        body.pack(fill="both", expand=True, padx=24, pady=(0, 8))
+        left = ttk.Frame(body, style="Panel.TFrame", padding=13)
+        right = ttk.Frame(body, style="Panel.TFrame", padding=13)
+        body.add(left, weight=0)
+        body.add(right, weight=1)
+        self.label(left, "01 / SEARCH", "Section.TLabel")
+        for key, (label, _, _) in MODES.items():
+            ttk.Radiobutton(left, text=label, variable=self.mode, value=key, command=self.update_mode).pack(anchor="w")
+        self.instructions = ttk.Label(left, style="Muted.TLabel", wraplength=282)
+        self.instructions.pack(anchor="w", pady=(2, 5))
+        self.text = self.textbox(left, 4, 29)
+        self.text.pack(fill="x")
+        self.text.bind("<Control-Return>", lambda _: self.start())
+        ttk.Button(left, text="Load example", command=self.load_example).pack(anchor="w", pady=4)
+        self.label(left, "Title or topic hint (optional)")
+        self.hint_entry = ttk.Entry(left, textvariable=self.hint)
+        self.hint_entry.pack(fill="x", pady=(2, 5))
+        years = ttk.Frame(left, style="Panel.TFrame")
+        years.pack(fill="x")
+        for label, variable in (("From year", self.lo), ("To year", self.hi)):
+            cell = ttk.Frame(years, style="Panel.TFrame")
+            cell.pack(side="left", fill="x", expand=True, padx=(0, 5))
+            self.label(cell, label)
+            ttk.Entry(cell, textvariable=variable, width=8).pack(fill="x", pady=2)
+        self.label(left, "Search language")
+        languages = ttk.Combobox(left, state="readonly", textvariable=self.language,
+                                 values=list(engine.LANGUAGES.values()), width=16)
+        languages.pack(fill="x", pady=(2, 0))
+        languages.bind("<<ComboboxSelected>>", lambda _: self.update_mode())
+        self.translate_control = ttk.Checkbutton(left, text="Translate English via MyMemory", variable=self.translate)
+        self.translate_control.pack(anchor="w", pady=(0, 4))
+        ttk.Combobox(left, state="readonly", textvariable=self.order,
+                     values=list(engine.ORDERS.values()), width=18).pack(fill="x", pady=(0, 4))
+        self.label(left, "COLLECTIONS", "Section.TLabel")
+        self.checks = {}
+        for key, (label, _) in engine.SOURCES.items():
+            self.checks[key] = ttk.Checkbutton(left, text=label, variable=self.choices[key])
+            self.checks[key].pack(anchor="w")
+        ttk.Checkbutton(left, text="Archive journals only",
+                        variable=self.journals_only).pack(anchor="w")
+        self.search_button = ttk.Button(left, text="Search collections", style="Primary.TButton", command=self.start)
+        self.search_button.pack(fill="x", pady=(6, 2))
+
+        self.label(right, "02 / EVIDENCE", "Section.TLabel")
+        ttk.Label(right, textvariable=self.summary, style="Title.TLabel").pack(anchor="w", pady=(4, 6))
+        controls = ttk.Frame(right, style="Panel.TFrame")
+        controls.pack(fill="x", pady=(0, 6))
+        cmb = ttk.Combobox(controls, state="readonly", textvariable=self.filter, width=16,
+                           values=("All evidence", *KINDS.values()))
+        cmb.pack(side="left")
+        cmb.bind("<<ComboboxSelected>>", lambda _: self.render())
+        ttk.Checkbutton(controls, text="Saved list", variable=self.show_saved, command=self.render).pack(side="left", padx=8)
+        ttk.Button(controls, text="Export CSV", command=self.export_csv).pack(side="right")
+        grid = ttk.Frame(right, style="Panel.TFrame")
+        grid.pack(fill="both", expand=True)
+        self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
+                                  height=6, selectmode="browse")
+        for key, label, width in (("title", "Title", 170), ("source", "Collection", 125),
+                                  ("kind", "Evidence", 125), ("year", "Year", 48), ("downloads", "Downloads", 85)):
+            self.table.heading(key, text=label)
+            self.table.column(key, width=width, minwidth=width, stretch=key == "title")
+        self.table.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(grid, command=self.table.yview)
+        scroll.pack(side="right", fill="y")
+        self.table.configure(yscrollcommand=scroll.set)
+        self.table.bind("<<TreeviewSelect>>", lambda _: self.show_details())
+        self.table.bind("<Double-1>", lambda _: self.open_link("url"))
+        self.label(right, "MATCH DETAILS", "Section.TLabel")
+        details_frame = ttk.Frame(right, style="Panel.TFrame")
+        details_frame.pack(fill="x", pady=3)
+        self.details = self.textbox(details_frame, 7, 1, "disabled")
+        self.details.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(details_frame, command=self.details.yview)
+        scroll.pack(side="right", fill="y")
+        self.details.configure(yscrollcommand=scroll.set)
+        actions = ttk.Frame(right, style="Panel.TFrame")
+        actions.pack(fill="x")
+        self.buttons = {}
+        for key, label, action in (("url", "Open record", lambda: self.open_link("url")),
+                                   ("evidence_url", "Open OCR", lambda: self.open_link("evidence_url")),
+                                   ("similar", "Find related", self.related),
+                                   ("saved", "Save record", self.toggle_save)):
+            self.buttons[key] = ttk.Button(actions, text=label, command=action, state="disabled")
+            self.buttons[key].pack(side="left", padx=(0, 4))
+        footer = ttk.Frame(self.root, padding=(24, 0, 24, 10))
+        footer.pack(fill="x")
+        self.progress = ttk.Progressbar(footer, mode="indeterminate", length=88)
+        self.progress.pack(side="right", padx=(8, 0))
+        ttk.Label(footer, textvariable=self.status, wraplength=760).pack(side="left", fill="x", expand=True)
+
+    def update_mode(self):
+        mode = self.mode.get()
+        self.instructions.configure(text=MODES[mode][1])
+        self.hint_entry.state(["disabled"] if mode == "topic" else ["!disabled"])
+        self.translate_control.state(["disabled"] if self.language.get() == "English" else ["!disabled"])
+        for key, widget in self.checks.items():
+            widget.state(["disabled"] if mode == "exact" and key not in engine.TEXT_SOURCES else ["!disabled"])
+
+    def load_example(self):
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", MODES[self.mode.get()][2])
+        self.hint.set("A Tale of Two Cities" if self.mode.get() == "exact" else "")
+        if self.mode.get() == "exact":
+            self.choices["wikisource"].set(True)
+
+    def start(self):
+        if self.busy:
+            return
+        mode = self.mode.get()
+        try:
+            language = next(key for key, label in engine.LANGUAGES.items() if label == self.language.get())
+            order = next(key for key, label in engine.ORDERS.items() if label == self.order.get())
+            payload = dict(mode=mode, language=language, order=order, journals_only=self.journals_only.get(),
+                           translate=self.translate.get() and language != "en",
+                           query=self.text.get("1.0", "end-1c"),
+                           hint="" if mode == "topic" else self.hint.get(),
+                           sources=[key for key, var in self.choices.items() if var.get()
+                                    and (mode != "exact" or key in engine.TEXT_SOURCES)],
+                           from_year=int(self.lo.get()) if self.lo.get().strip() else None,
+                           to_year=int(self.hi.get()) if self.hi.get().strip() else None)
+        except ValueError:
+            self.status.set("Enter whole years, or leave either year blank.")
+            return
+        try:
+            engine.validate(payload)
+        except ValueError as exc:
+            self.status.set(str(exc))
+            return
+        self.busy = True
+        self.status.set("Searching selected collections…")
+        self.search_button.state(["disabled"])
+        self.progress.start()
+        threading.Thread(target=self.lookup, args=(payload,), daemon=True).start()
+
+    def lookup(self, payload):
+        try:
+            self.inbox.put((self.run_search(payload), None))
+        except ValueError as exc:
+            self.inbox.put((None, str(exc)))
+        except Exception as exc:
+            self.inbox.put((None, f"Search stopped ({type(exc).__name__}). Try again."))
+
+    def poll(self):
+        try:
+            data, error = self.inbox.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.busy = False
+            self.search_button.state(["!disabled"])
+            self.progress.stop()
+            if error:
+                self.status.set(error)
+            else:
+                self.results = data["results"]
+                self.show_saved.set(False)
+                self.filter.set("All evidence")
+                self.report = "\n".join(
+                    f"{engine.SOURCES[s['id']][0]}: " +
+                    (f"{s['count']} returned. " if s["status"] == "ok" else "Unavailable. ") + s["note"]
+                    for s in data["sources"]
+                )
+                if data.get("translated_query"):
+                    self.report = f"Searched in {engine.LANGUAGES[data['language']]}: {data['translated_query']}\n\n" + self.report
+                failed = sum(s["status"] != "ok" for s in data["sources"])
+                self.status.set(f"{len(self.results)} results   •   {len(data['sources']) - failed}/{len(data['sources'])} collections responded")
+                self.render()
+        self.pending = self.root.after(80, self.poll)
+
+    def render(self):
+        which = self.filter.get()
+        src = self.saved if self.show_saved.get() else self.results
+        self.rows = [r for r in src if which == "All evidence" or KINDS[r["kind"]] == which]
+        self.table.delete(*self.table.get_children())
+        for index, r in enumerate(self.rows):
+            year = r["year"] if r["year"] is not None else "—"
+            count = r.get("downloads")
+            self.table.insert("", "end", iid=str(index),
+                              values=(r["title"], engine.SOURCES[r["source"]][0], KINDS[r["kind"]],
+                                      year, count if count is not None else "—"))
+        title = "Saved records" if self.show_saved.get() else "Results"
+        self.summary.set(f"{title}  /  {len(self.rows)}" if self.report or self.show_saved.get() else "No search run yet")
+        self.show_details()
+
+    def set_details(self, text):
+        self.details.configure(state="normal")
+        self.details.delete("1.0", "end")
+        self.details.insert("1.0", text)
+        self.details.configure(state="disabled")
+
+    def selection(self):
+        ids = self.table.selection()
+        return self.rows[int(ids[0])] if ids else None
+
+    def show_details(self):
+        r = self.selection()
+        for key, button in self.buttons.items():
+            enabled = r and (safe_url(r.get(key, "")) if key in {"url", "evidence_url"} else True)
+            button.state(["!disabled"] if enabled else ["disabled"])
+        report = "\n\nCollection report\n" + self.report if self.report and not self.show_saved.get() else ""
+        if not r:
+            message = "Select a record to inspect its evidence." if self.rows else "No records to show here."
+            if not self.report and not self.show_saved.get():
+                message = "Choose a search mode to find records from public collections."
+            self.set_details(message + report)
+            return
+        self.buttons["saved"].configure(text="Remove saved" if any(r["id"] == old["id"] for old in self.saved) else "Save record")
+        detail = f"{r['title']}\n{KINDS[r['kind']]} • {engine.SOURCES[r['source']][0]}"
+        if r.get("language") in engine.LANGUAGES:
+            detail += " • " + engine.LANGUAGES[r["language"]]
+        if r["kind"] == "translated":
+            detail += "\nThe translated phrase was found. It does not establish the original English wording."
+        if r["author"]:
+            detail += f" • {r['author']}"
+        if r.get("downloads") is not None:
+            detail += f"\n{r['downloads']} Internet Archive downloads (not a reader count)"
+        if r["excerpt"]:
+            detail += "\n\n" + r["excerpt"]
+        elif r["kind"] == "catalog":
+            detail += "\n\nThis is a catalog lead. Its document text was not confirmed."
+        if r["terms"]:
+            detail += "\n\nMatched terms: " + ", ".join(r["terms"])
+        self.set_details(detail + report)
+
+    def open_link(self, field):
+        r = self.selection()
+        if r and safe_url(r.get(field, "")):
+            webbrowser.open(r[field])
+
+    def related(self):
+        r = self.selection()
+        if not r:
+            return
+        self.mode.set("related")
+        if r.get("language") in engine.LANGUAGES:
+            self.language.set(engine.LANGUAGES[r["language"]])
+            self.translate.set(False)
+        self.update_mode()
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", r["excerpt"] or f"{r['title']} {r['author']}")
+        self.hint.set("")
+        self.start()
+
+    def read_saved(self):
+        try:
+            data = json.loads(self.saved_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(data, list):
+            return []
+        strings = ("id", "title", "source", "kind", "author", "excerpt", "url")
+        return [r for r in data if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in strings)
+                and r["source"] in engine.SOURCES and r["kind"] in KINDS and "year" in r
+                and isinstance(r.get("terms"), list) and all(isinstance(t, str) for t in r["terms"])]
+
+    def toggle_save(self):
+        r = self.selection()
+        if not r:
+            return
+        updated = [old for old in self.saved if old["id"] != r["id"]]
+        removing = len(updated) != len(self.saved)
+        if not removing:
+            updated.append(r)
+        tmp = self.saved_path.with_suffix(".tmp")
+        try:
+            self.saved_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.saved_path)
+        except OSError as exc:
+            messagebox.showerror("Save failed", str(exc))
+            return
+        self.saved = updated
+        self.status.set("Removed from saved list." if removing else "Added to saved list.")
+        if self.show_saved.get():
+            self.render()
+        else:
+            self.show_details()
+
+    def export_csv(self):
+        if not self.rows:
+            self.status.set("There are no displayed records to export.")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV file", "*.csv")])
+        if not path:
+            return
+        fields = ("title", "source", "kind", "author", "year", "downloads", "excerpt", "url", "evidence_url")
+        try:
+            with open(path, "w", encoding="utf-8-sig", newline="") as out:
+                writer = csv.writer(out)
+                writer.writerow(fields)
+                for r in self.rows:
+                    record = dict(r, source=engine.SOURCES[r["source"]][0], kind=KINDS[r["kind"]])
+                    writer.writerow(csv_cell(record.get(f)) for f in fields)
+        except OSError as exc:
+            messagebox.showerror("Export failed", str(exc))
+            return
+        self.status.set(f"Exported {len(self.rows)} records.")
+
+    def close(self):
+        self.root.after_cancel(self.pending)
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

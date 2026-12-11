@@ -1,0 +1,108 @@
+import unittest
+import xml.etree.ElementTree as ET
+from unittest.mock import patch
+
+import search_engine as engine
+
+
+class SearchTests(unittest.TestCase):
+    def payload(self, **overrides):
+        return {"query": "a fire in London", "mode": "exact", "sources": ["wikisource"], **overrides}
+
+    def test_exact_matches_line_wrapped_ocr_but_not_noncontiguous_terms(self):
+        sample, match = engine.excerpt("There was a fire in Lon-\ndon last week.", "A fire in London")
+        self.assertTrue(match)
+        self.assertIn("a fire in London", sample)
+        self.assertEqual(engine.excerpt("A fire broke out in London.", "a fire in London"), ("", False))
+
+    def test_exact_cannot_search_catalogs_and_rejects_reversed_years(self):
+        for change in ({"sources": ["cleveland"]}, {"from_year": 1900, "to_year": 1700},
+                       {"from_year": True}, {"query": "London"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                engine.validate(self.payload(**change))
+
+    def test_wikisource_uses_excerpt_not_title_and_filters_known_year(self):
+        records = {"query": {"search": [
+            {"title": "Chronicle (1667)", "pageid": 1, "snippet": "Here was <span>a fire</span> in London."},
+            {"title": "A fire in London (1666)", "pageid": 2, "snippet": "Catalog title only."},
+            {"title": "Chronicle (2000)", "pageid": 3, "snippet": "Here was a fire in London."},
+        ]}}
+        with patch.object(engine, "get_json", return_value=records):
+            data = engine.search(self.payload(from_year=1600, to_year=1700))
+        self.assertEqual([(r["id"], r["kind"]) for r in data["results"]], [("wikisource:en:1", "exact")])
+        self.assertIn("a fire in London", data["results"][0]["excerpt"])
+
+    def test_archive_never_fetches_private_or_overlimit_ocr(self):
+        metadata = {"metadata": {}, "files": [
+            {"name": "private_djvu.txt", "format": "DjVuTXT", "size": "350", "private": "true"},
+            {"name": "large_djvu.txt", "format": "DjVuTXT", "size": str(engine.MAX_OCR + 1)},
+            {"name": "public_djvu.txt", "format": "DjVuTXT", "size": "100"},
+        ]}
+        with patch.object(engine, "get_json", return_value=metadata), patch.object(engine, "read", return_value=b"Text") as read:
+            body, url = engine.public_ocr("book")
+        self.assertEqual(body, "Text")
+        self.assertEqual(url, "https://archive.org/download/book/public_djvu.txt")
+        read.assert_called_once_with(url, engine.MAX_OCR, timeout=8)
+
+    def test_archive_withholds_unverified_results_from_exact_search(self):
+        items = [{"identifier": "archive-a", "title": "Record"},
+                 {"identifier": "archive-b", "title": "A fire in London"}]
+        def ocr(id_):
+            return ("There was a fire in London.", "https://archive.org/example.txt") if id_ == "archive-a" else ("", "")
+
+        with patch.object(engine, "archive_candidates", return_value=items), patch.object(engine, "public_ocr", side_effect=ocr):
+            data = engine.search(self.payload(sources=["archive"]))
+        self.assertEqual([r["id"] for r in data["results"]], ["archive:archive-a"])
+        self.assertIn("1 could not be scanned", data["sources"][0]["note"])
+
+    def test_related_keeps_catalog_leads_and_reports_provider_error(self):
+        record = engine.row("cleveland", 123, "London manuscript", "https://example.org/record")
+        providers = {"cleveland": lambda *a: ([record], ""), "wikisource": lambda *a, **kw: (_ for _ in ()).throw(TimeoutError())}
+        with patch.dict(engine.PROVIDERS, providers):
+            data = engine.search(self.payload(mode="related", sources=["cleveland", "wikisource"]))
+        self.assertEqual(data["results"][0]["kind"], "catalog")
+        self.assertEqual([r["status"] for r in data["sources"]], ["ok", "unavailable"])
+
+    def test_translate_then_verify_in_target_collection(self):
+        def response(url, params):
+            if "mymemory" in url:
+                self.assertEqual(params["langpair"], "en|fr")
+                return {"responseStatus": 200, "responseData": {"translatedText": "Un incendie à Londres"}}
+            self.assertTrue(url.startswith("https://fr.wikisource.org/"))
+            return {"query": {"search": [{"title": "Gazette", "pageid": 8, "snippet": "Un incendie à Londres."}]}}
+
+        with patch.object(engine, "get_json", side_effect=response):
+            data = engine.search(self.payload(language="fr", translate=True))
+        self.assertEqual(data["translated_query"], "Un incendie à Londres")
+        self.assertEqual(data["results"][0]["kind"], "translated")
+        self.assertEqual(data["results"][0]["url"], "https://fr.wikisource.org/?curid=8")
+
+    def test_delpher_checks_article_ocr_and_excludes_post_cutoff(self):
+        index = ET.fromstring("""<response>
+          <numberOfRecords>2</numberOfRecords><records>
+            <recordData><title>Gazette</title><date>1749/01/01</date>
+              <identifier>https://resolver.kb.nl/resolve?urn=ddd:100:mpeg21:a0:ocr</identifier>
+            </recordData><recordData><title>Newer paper</title><date>1901/01/01</date>
+              <identifier>https://resolver.kb.nl/resolve?urn=ddd:200:mpeg21:a0:ocr</identifier>
+            </recordData>
+          </records></response>""")
+        with patch.object(engine, "xml_read", side_effect=[index, ET.fromstring("<text><p>Een groote brand.</p></text>")]) as fetch:
+            data = engine.search(self.payload(query="groote brand", language="nl", sources=["delpher"], to_year=1899))
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual([(r["year"], r["kind"]) for r in data["results"]], [(1749, "exact")])
+
+    def test_sort_uses_actual_download_counts_and_keeps_unknown_last(self):
+        base = "https://archive.org/details/"
+        records = [engine.row("archive", key, key, base + key, downloads=count)
+                   for key, count in (("unknown", None), ("b", 9), ("a", 0))]
+        with patch.dict(engine.PROVIDERS, archive=lambda *args, **kwargs: (records, "")):
+            data = engine.search(self.payload(mode="topic", sources=["archive"], order="rare", journals_only=True))
+        self.assertEqual([r["downloads"] for r in data["results"]], [0, 9, None])
+
+    def test_year_cutoff_does_not_label_undated_records_as_old(self):
+        self.assertFalse(engine.in_years(None, None, 1899))
+        self.assertTrue(engine.in_years(None, None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

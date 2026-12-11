@@ -42,7 +42,7 @@ HISTORY_LIMIT = 20
 CACHE_SECONDS = 3600
 THOROUGHNESS = [("Quick", 3), ("Normal", 5), ("Thorough", 8)]
 YEAR_PRESETS = [
-    ("Any time", None),
+    ("Any time", (-9999, 9999)),
     ("Before 1700", (0, 1699)),
     ("1450 to 1800", (1450, 1800)),
     ("1700 to 1900", (1700, 1900)),
@@ -311,7 +311,7 @@ class App:
         names = [name for name, _ in YEAR_PRESETS]
         preset_cb = ttk.Combobox(years, textvariable=self.year_preset, values=names, state="readonly", width=14)
         preset_cb.pack(side="left", padx=6)
-        preset_cb.bind("<<ComboboxSelected>>", lambda e: self.preset_selected())
+        preset_cb.bind("<<ComboboxSelected>>", lambda e: self.year_preset_selected())
         self.ymin = tk.StringVar(value=str(self.settings.get("ymin", 1450)))
         self.ymax = tk.StringVar(value=str(self.settings.get("ymax", 1800)))
         ttk.Label(years, text="from").pack(side="left", padx=(8, 2))
@@ -319,6 +319,8 @@ class App:
         ttk.Label(years, text="to").pack(side="left", padx=(8, 2))
         ttk.Entry(years, textvariable=self.ymax, width=7).pack(side="left")
         self._match_preset()
+        for bound in (self.ymin, self.ymax):
+            bound.trace_add("write", lambda *_: self._match_preset())
 
         ttk.Label(years, text="Thoroughness:").pack(side="left", padx=(24, 2))
         self.thorough = tk.StringVar(value=self.settings.get("thoroughness", "Normal"))
@@ -357,7 +359,7 @@ class App:
         self.sort_var = tk.StringVar(value=SORT_PRESETS[0])
         cb = ttk.Combobox(bar, textvariable=self.sort_var, values=SORT_PRESETS, state="readonly", width=17)
         cb.pack(side="left", padx=6)
-        cb.bind("<<ComboboxSelected>>", lambda e: self.preset_selected())
+        cb.bind("<<ComboboxSelected>>", lambda e: self.sort_preset_selected())
         for text, cmd in [
             ("Export CSV", self.export_csv),
             ("Full text: Internet Archive", lambda: self.open_fulltext("ia")),
@@ -451,13 +453,12 @@ class App:
         for name, (btn, var, key_name) in self.src.items():
             var.set(False)
 
-    def preset_selected(self):
+    def year_preset_selected(self):
         choice = dict(YEAR_PRESETS).get(self.year_preset.get())
         if choice:
             self.ymin.set(str(choice[0]))
             self.ymax.set(str(choice[1]))
         self._match_preset()
-        self.refresh_table()
 
     def _match_preset(self):
         current = (self.ymin.get(), self.ymax.get())
@@ -469,8 +470,7 @@ class App:
 
     def use_passage_years(self):
         text = self.passage.get("1.0", "end")
-        years = sorted({int(y) for y in finder.re.findall(r"\b(1[0-9]{3}|20[0-9]{2})\b", text)}) \
-            if hasattr(finder, "re") else sorted({int(y) for y in YEAR_PATTERN.findall(text)})
+        years = sorted({int(y) for y in YEAR_PATTERN.findall(text)})
         if not years:
             messagebox.showinfo("Years", "No years (such as 1666) were found in the passage.")
             return
@@ -650,7 +650,9 @@ class App:
         if errors:
             msg += "  Could not reach: " + ", ".join(sorted(errors)) + "."
         self.status.set(msg)
-        if not groups:
+        if groups:
+            self._set_details("Select a match to see its details.")
+        else:
             self._set_details("No matches.\n\n" + "\n".join(notes) +
                               "\n\nTry a broader topic, a longer passage, or more sources.")
 
@@ -661,7 +663,7 @@ class App:
             self.sort_col, self.sort_rev = col, False
         self.refresh_table()
 
-    def preset_selected(self):
+    def sort_preset_selected(self):
         self.sort_col = None
         self.refresh_table()
 
@@ -761,7 +763,9 @@ class App:
         self.results = [dict(i, readers=None, hits=1, rank=0, overlap=0,
                              links=[i["url"]] if i.get("url") else []) for i in items]
         self.sort_col = None
+        self.last_notes = []
         self.refresh_table()
+        self._set_details("Select a saved match to see its details.")
         self.status.set(f"Showing My list: {len(items)} saved items.")
 
     # --- export and help ---
@@ -788,11 +792,18 @@ class App:
         if not path:
             return
         fields = ["search", "title", "authors", "year", "source", "rank", "hits", "overlap", "readers", "url"]
-        with open(path, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
-            w.writeheader()
-            for r in self.shown:
-                w.writerow(dict(r, url="; ".join(r.get("links", [])) or r.get("url", "")))
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+                w.writeheader()
+                for r in self.shown:
+                    fields_to_write = dict(r, url="; ".join(r.get("links", [])) or r.get("url", ""))
+                    w.writerow({k: "'" + v if isinstance(v, str) and
+                                (v.startswith(("\t", "\r", "\n")) or v.lstrip().startswith(("=", "+", "-", "@")))
+                                else v for k, v in fields_to_write.items()})
+        except OSError as exc:
+            messagebox.showerror("Export failed", str(exc))
+            return
         self.status.set(f"Saved {len(self.shown)} rows to {path}")
 
     def show_help(self):

@@ -1,38 +1,62 @@
 <!-- coderabbit-ai-generated:v1 -->
 
-# Book & Archive Event Finder
+<!-- coderabbit-ai-generated-section:v1:4d601c88063b0b9b3b76216e2e0ed6e84f292f062f1fbaa0525ac9b80b89c798 -->
 
-A Python desktop application for finding books and historical collection records by topic or from a passage. It searches public library, archive and museum collections and groups matching records.
+# Book & Archive Finder
 
-## Requirements
-
-- Python 3.10 or newer, with Tkinter installed.
-- An internet connection for searching collections.
-- Some sources require a free API key, which can be added under **File > API Keys**. Available sources depend on their providers.
-
-No third-party Python packages are required. On Linux, Tkinter may need to be installed separately (for example, the `python3-tk` system package on Ubuntu).
+A Python desktop research tool for finding historical articles, tracing passages, and discovering related documents and collection records.
 
 ## Run
 
-Keep the three Python files in the same folder, then run:
+Install Python 3.10 or newer with Tkinter. On Ubuntu, Tkinter is provided by the `python3-tk` package. No additional Python packages are required.
 
 ```sh
-python book_event_finder_v7.py
+python3 app.py
 ```
 
-On systems where Python 3 is invoked as `python3`, use `python3 book_event_finder_v7.py`. This opens a desktop window; it is not a web application.
+Use `python app.py` if that is how you launch Python 3. Internet access is required for collection searches and translation. This desktop application needs a graphical session.
 
-## Use
+## Search
 
-- Search by topic or paste a passage to generate related searches. Adjust the source selection, year range and thoroughness before searching.
-- Import a text file with one topic per line, or a CSV with topics in the first column, using the batch tab. Batch files may contain up to 200 topics.
-- Select a result to see its details, open its link, save it to My list, or export displayed results to CSV.
-- Use **File > API Keys** to configure sources that require keys.
+- **Exact passage** confirms consecutive words in source OCR or a search excerpt. It ignores case, punctuation and spacing. Use a short phrase of 2–24 words.
+- **Related texts** extracts distinctive terms and looks for overlapping evidence. Check the excerpt to see why a document matched.
+- **Collection search** also surfaces catalog records, including museum objects. A catalog record does not verify that the document contains the search text.
+- **To year** defaults to **1899**. Leave the start year blank for all earlier dates reported by the collection. With a year bound set, undated records are excluded. Clear both fields to include undated records. A record's date may be its edition or object creation date, separate from the age of its subject.
+- **Archive journals only** restricts Internet Archive to its journals collection. **Fewest downloads** puts records with known Internet Archive download counts first and orders them from lowest to highest. Download counts are not reader counts.
+- Select a result to inspect the excerpt, open the original collection record or public OCR, or save it. Export the records currently displayed as a CSV.
 
-Settings, keys and the saved list are stored in the `BookEventFinder` folder in your home directory. The search cache lasts for one hour in the running process. Passage analysis and ranking use local text matching; they do not use AI.
+### Search in another language
 
-## Project files
+Choose a search language, then leave **Translate English via MyMemory** checked to translate your English query. In that mode your text and optional hint are sent to MyMemory; keep each input within 500 UTF-8 bytes. Turn it off to search using text as entered. The selected language also chooses the Wikisource edition. Other providers receive the translated query, but their records do not always report a document language. **Translated wording** verifies the translated words in a source. It does not verify the English original.
 
-- `book_event_finder_v7.py`: current interface, passage analysis, grouping and ranking.
-- `book_event_finder_v5.py`: batch input and additional collection sources.
-- `book_event_finder_v4.py`: shared collection sources, settings and API-key helpers.
+### Example research searches
+
+| Research question | Query and settings |
+| --- | --- |
+| Accounts of solar beliefs in historic journals | **Related texts** → `sun worship`; add the title hint `sun worship` and select **Internet Archive** and **Archive journals only**. |
+| Historical claims about sunlight and health | **Related texts** → `direct sunlight general health`; use `importance of direct sunlight` as a title hint and leave the journals filter off to include pamphlets. |
+| The Sun and ancient Egyptian monuments | **Related texts** → `sun Egyptian temples`; use the title hint `the dawn of astronomy` for a targeted search. |
+
+## Collection coverage
+
+- [Internet Archive](https://archive.org/developers/md-read.html): catalog search and verification against OCR from up to five candidate scans. Only accessible OCR files up to 2 MB are read. Search with a title hint to narrow this limited scan.
+- [Delpher newspapers](https://www.delpher.nl/nl/kranten): indexed article search and verification from public OCR where available. Historic spelling and OCR errors can affect results.
+- [Wikisource](https://www.mediawiki.org/wiki/API:Search): indexed pages in the chosen language, verified against returned snippets.
+- [Open Library](https://openlibrary.org/dev/docs/api/search) and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads.
+- [MyMemory](https://mymemory.translated.net/doc/spec.php): optional translation, subject to provider quotas and availability.
+
+Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane.
+
+Saved records are kept in `~/BookEventFinder/research_list.json`. The previous desktop application, its batch import, and its original saved list remain available with `python3 book_event_finder_v7.py`.
+
+## Verify locally
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py'
+PYTHONPATH=. xvfb-run -a python3 tests/desktop_smoke.py
+```
+
+Use `PYTHONPATH=. python3 tests/desktop_smoke.py` from an existing graphical session.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
