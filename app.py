@@ -10,6 +10,7 @@ import threading
 import tkinter as tk
 import unicodedata
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, font as tkfont, messagebox, ttk
 from urllib.parse import urlsplit
@@ -154,8 +155,8 @@ class ApiKeysWindow(tk.Toplevel):
         self.show_keys = tk.BooleanVar(value=False)
         ttk.Checkbutton(panel, text="Show keys", variable=self.show_keys, command=self.toggle_visibility).grid(
             row=3, column=0, columnspan=3, sticky="w", pady=6)
-        ttk.Label(panel, text="Keys are saved on this computer. Clear a field to remove a key.",
-                  wraplength=520).grid(row=4, column=0, columnspan=3, sticky="w")
+        self.feedback = tk.StringVar(value="Keys are saved on this computer. Clear a field to remove a key.")
+        ttk.Label(panel, textvariable=self.feedback, wraplength=520).grid(row=4, column=0, columnspan=3, sticky="w")
         buttons = ttk.Frame(panel)
         buttons.grid(row=5, column=0, columnspan=3, sticky="e", pady=(10, 0))
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
@@ -168,12 +169,16 @@ class ApiKeysWindow(tk.Toplevel):
     def save(self):
         changes = {source: value.get().strip() for source, value in self.vars.items()}
         if any(any(char.isspace() for char in value) for value in changes.values()):
+            self.feedback.set("Keys were not saved. Remove spaces or line breaks, then try again.")
             messagebox.showerror("Could not save keys", "API keys cannot contain spaces or line breaks.", parent=self)
             return
+        self.feedback.set("Saving keys…")
+        self.update_idletasks()
         try:
             saved = api_keys.save_keys(self.app.keys_path, changes)
         except (OSError, ValueError) as exc:
-            messagebox.showerror("Could not save keys", str(exc), parent=self)
+            self.feedback.set("Keys were not saved. Check the file and try again.")
+            messagebox.showerror("Could not save keys", f"Check the key file and its permissions, then try again.\n\n{exc}", parent=self)
             return
         self.app.update_api_keys(saved)
         self.app.status.set("API keys saved.")
@@ -200,6 +205,7 @@ class App:
         self.busy = False
         self.continuation = None
         self.results, self.rows = [], []
+        self.saved_error = False
         self.saved = self.read_saved()
         self.mode = tk.StringVar(value="exact")
         self.language = tk.StringVar(value=engine.LANGUAGES["en"])
@@ -217,6 +223,8 @@ class App:
                                            (key not in api_keys.KEY_INFO or self.has_api_key(key)))
                         for key in engine.SOURCES}
         self.report = ""
+        self.results_report = ""
+        self.freshness = tk.StringVar(value="")
         self.style()
         self.build()
         self.result_query.trace_add("write", lambda *_: self.render())
@@ -239,23 +247,29 @@ class App:
         s.configure("Section.TLabel", background=PANEL, foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
         s.configure("Title.TLabel", background=PANEL, font=("TkDefaultFont", 16, "bold"))
         s.configure("TButton", background=BUTTON, bordercolor=BORDER, borderwidth=1, relief="flat", padding=(6, 6))
-        s.map("TButton", background=[("active", HOVER)], foreground=[("disabled", MUTED)])
+        s.map("TButton", background=[("disabled", BUTTON), ("pressed", "#b5d1be"), ("active", HOVER)],
+              bordercolor=[("focus", ACCENT)], foreground=[("disabled", MUTED)])
         s.configure("Primary.TButton", background=ACCENT, foreground=FIELD, padding=(12, 8), font=("TkDefaultFont", 11, "bold"))
-        s.map("Primary.TButton", background=[("disabled", BUTTON), ("active", "#17483f")],
+        s.map("Primary.TButton", background=[("disabled", BUTTON), ("pressed", "#10352f"), ("active", "#17483f")],
+              bordercolor=[("focus", TEXT)],
               foreground=[("disabled", MUTED), ("!disabled", FIELD)])
         s.configure("TMenubutton", background=BUTTON, borderwidth=0, relief="flat", padding=(4, 6))
-        s.map("TMenubutton", background=[("active", HOVER)])
+        s.map("TMenubutton", background=[("pressed", "#b5d1be"), ("active", HOVER), ("focus", HOVER)])
         s.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BORDER, padding=4)
+        s.map("TEntry", bordercolor=[("focus", ACCENT)])
         s.configure("TCombobox", fieldbackground=FIELD, background=BUTTON, foreground=TEXT,
                     bordercolor=BORDER, arrowcolor=TEXT, padding=3)
-        s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
+        s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)],
+              background=[("disabled", BUTTON), ("pressed", "#b5d1be"), ("active", HOVER)],
+              bordercolor=[("focus", ACCENT)])
         self.root.option_add("*TCombobox*Listbox.background", FIELD)
         self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
         self.root.option_add("*TCombobox*Listbox.selectBackground", SELECTED)
         self.root.option_add("*TCombobox*Listbox.selectForeground", FIELD)
         for widget in ("TRadiobutton", "TCheckbutton"):
             s.configure(widget, background=PANEL, padding=3)
-            s.map(widget, background=[("active", BUTTON)], foreground=[("disabled", MUTED)])
+            s.map(widget, background=[("pressed", HOVER), ("active", BUTTON), ("focus", BUTTON)],
+                  foreground=[("disabled", MUTED)])
         s.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT,
                     font=("TkDefaultFont", 11), rowheight=32, borderwidth=0)
         s.map("Treeview", background=[("selected", SELECTED)], foreground=[("selected", FIELD)])
@@ -373,8 +387,10 @@ class App:
         filter_row = ttk.Frame(right, style="Panel.TFrame")
         filter_row.pack(fill="x", pady=(0, 6))
         ttk.Label(filter_row, text="Filter loaded records:", style="Panel.TLabel").pack(side="left", padx=(0, 6))
+        self.explore_button = ttk.Button(filter_row, text="Explore random batch", command=self.explore_archive, state="disabled")
+        self.explore_button.pack(side="right", padx=(6, 0))
+        ttk.Button(filter_row, text="Clear", command=lambda: self.result_query.set("")).pack(side="right", padx=(6, 0))
         ttk.Entry(filter_row, textvariable=self.result_query).pack(side="left", fill="x", expand=True)
-        ttk.Button(filter_row, text="Clear", command=lambda: self.result_query.set("")).pack(side="left", padx=(6, 0))
         grid = ttk.Frame(right, style="Panel.TFrame")
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
@@ -417,6 +433,7 @@ class App:
         footer.pack(fill="x")
         self.progress = ttk.Progressbar(footer, mode="indeterminate", length=88)
         self.progress.pack(side="right", padx=(8, 0))
+        ttk.Label(footer, textvariable=self.freshness).pack(side="right", padx=(8, 0))
         ttk.Label(footer, textvariable=self.status, wraplength=760).pack(side="left", fill="x", expand=True)
 
     def scroll_search_panel(self, event):
@@ -474,6 +491,7 @@ class App:
         self.hint.set("A Tale of Two Cities" if self.mode.get() == "exact" else "")
         if self.mode.get() == "exact":
             self.choices["wikisource"].set(True)
+        self.status.set("Example loaded. Edit it or search the collections.")
 
     def load_research_example(self, mode, text):
         """Prepare an editable search without changing collection settings."""
@@ -517,35 +535,82 @@ class App:
         if not self.busy and self.continuation and not self.show_saved.get():
             self.run_lookup(engine.continue_archive, self.continuation, append=True)
 
-    def run_lookup(self, action, payload, append):
-        self.busy = True
-        self.status.set("Scanning the next Internet Archive batch…" if append else "Searching selected collections…")
-        self.next_button.state(["disabled"])
-        self.search_button.state(["disabled"])
-        self.progress.start()
-        threading.Thread(target=self.lookup, args=(action, payload, append, dict(self.api_keys)), daemon=True).start()
+    def explore_archive(self):
+        if not self.busy and self.continuation and not self.show_saved.get():
+            self.run_lookup(engine.continue_archive, self.continuation, append=True, explore=True)
 
-    def lookup(self, action, payload, append, keys):
+    def run_lookup(self, action, payload, append, explore=False):
+        self.busy = True
+        message = ("Choosing and scanning an unchecked Archive batch…" if explore else
+                   "Scanning the next Internet Archive batch…" if append else "Searching selected collections…")
+        self.status.set(message + (" Previous results remain available." if self.results else ""))
+        self.next_button.state(["disabled"])
+        self.explore_button.state(["disabled"])
+        self.search_button.state(["disabled"])
+        if not append and action is engine.search:
+            self.progress.configure(mode="determinate", maximum=100, value=0)
+        else:
+            self.progress.configure(mode="indeterminate", value=0)
+            self.progress.start()
+        if not self.rows:
+            self.show_details()
+        threading.Thread(target=self.lookup, args=(action, payload, append, dict(self.api_keys), explore), daemon=True).start()
+
+    def lookup(self, action, payload, append, keys, explore=False):
         try:
-            result = action(payload) if append else action(payload, api_keys=keys)
-            self.inbox.put((result, None, append))
+            if append:
+                result = action(payload, explore=True) if explore else action(payload)
+            elif action is engine.search:
+                result = action(payload, api_keys=keys,
+                                on_progress=lambda done, total: self.inbox.put(("progress", done, total)))
+            else:
+                result = action(payload, api_keys=keys)
+            self.inbox.put(("done", result, None, append))
         except ValueError as exc:
-            self.inbox.put((None, str(exc), append))
-        except Exception as exc:
-            self.inbox.put((None, f"Search stopped ({type(exc).__name__}). Try again.", append))
+            self.inbox.put(("done", None, str(exc), append))
+        except Exception:
+            self.inbox.put(("done", None, "Search could not finish. Check your connection and try again.", append))
 
     def poll(self):
-        try:
-            data, error, append = self.inbox.get_nowait()
-        except queue.Empty:
-            pass
-        else:
+        while True:
+            try:
+                event = self.inbox.get_nowait()
+            except queue.Empty:
+                break
+            if event[0] == "progress":
+                _, done, total = event
+                self.progress.configure(value=100 * done / total)
+                self.status.set(f"Checked {done} of {total} collections…")
+                continue
+            _, data, error, append = event
             self.busy = False
             self.search_button.state(["!disabled"])
             self.progress.stop()
+            self.progress.configure(value=0)
             if error:
                 self.status.set(error)
+                if not self.rows:
+                    self.show_details()
             else:
+                batch_report = "\n".join(
+                    f"{engine.SOURCES[s['id']][0]}: " +
+                    (f"{s['count']} returned. " if s["status"] == "ok" else "Unavailable. ") + s["note"]
+                    for s in data["sources"]
+                )
+                if data.get("translated_query"):
+                    batch_report = f"Searched in {engine.LANGUAGES[data['language']]}: {data['translated_query']}\n\n" + batch_report
+                failed = sum(s["status"] != "ok" for s in data["sources"])
+                if data["sources"] and failed == len(data["sources"]):
+                    self.report = "Latest attempt: no collections responded.\n" + batch_report + (
+                        "\n\nPrevious search report\n" + self.results_report if self.results_report else "")
+                    if self.show_saved.get():
+                        self.status.set("No collections responded. Turn off Saved list to see the report; try again.")
+                    else:
+                        self.status.set("No collections responded. Check the report and try again." +
+                                        (" Previous results are still shown." if self.results else ""))
+                    self.render()
+                    self.update_next_button()
+                    continue
                 old = {r["id"]: r for r in self.results} if append else {}
                 for record in data["results"]:
                     previous = old.get(record["id"])
@@ -559,27 +624,25 @@ class App:
                 if not append:
                     self.filter.set("All evidence")
                     self.result_query.set("")
-                batch_report = "\n".join(
-                    f"{engine.SOURCES[s['id']][0]}: " +
-                    (f"{s['count']} returned. " if s["status"] == "ok" else "Unavailable. ") + s["note"]
-                    for s in data["sources"]
-                )
-                if data.get("translated_query"):
-                    batch_report = f"Searched in {engine.LANGUAGES[data['language']]}: {data['translated_query']}\n\n" + batch_report
-                self.report = self.report + "\n" + batch_report if append else batch_report
-                failed = sum(s["status"] != "ok" for s in data["sources"])
+                self.results_report = self.results_report + "\n" + batch_report if append else batch_report
+                self.report = self.results_report
+                self.freshness.set(("Last batch finished " if append else "Search finished ") +
+                                   datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))
                 self.status.set(f"{len(self.results)} unique results • Archive batch complete" if append else
                                 f"{len(self.results)} results   •   {len(data['sources']) - failed}/{len(data['sources'])} collections responded")
                 self.render()
             self.update_next_button()
-        self.pending = self.root.after(80, self.poll)
+        self.pending = self.root.after(40, self.poll)
 
     def update_next_button(self):
         available = self.continuation and not self.busy and not self.show_saved.get()
         self.next_button.state(["!disabled"] if available else ["disabled"])
+        self.explore_button.state(["!disabled"] if available else ["disabled"])
 
     def render(self):
         self.update_next_button()
+        selected = self.selection()
+        selected_id = selected["id"] if selected else None
         which = self.filter.get()
         src = self.saved if self.show_saved.get() else self.results
         query = unicodedata.normalize("NFKC", self.result_query.get().strip()).casefold()
@@ -599,6 +662,8 @@ class App:
                               values=(r["title"], engine.SOURCES[r["source"]][0], KINDS[r["kind"]],
                                       year, count if count is not None else "—"),
                               tags=("alternate",) if index % 2 else ())
+            if r["id"] == selected_id:
+                self.table.selection_set(str(index))
         title = "Saved records" if self.show_saved.get() else "Results"
         self.summary.set(f"{title}  /  {len(self.rows)}" if self.report or self.show_saved.get() else "No search run yet")
         self.show_details()
@@ -628,9 +693,22 @@ class App:
             button.state(["!disabled"] if enabled else ["disabled"])
         report = "\n\nCollection report\n" + self.report if self.report and not self.show_saved.get() else ""
         if not r:
-            message = "Select a record to inspect its evidence." if self.rows else "No records to show here."
-            if not self.report and not self.show_saved.get():
-                message = "Choose a search mode to find records from public collections."
+            if self.rows:
+                message = "Select a record to inspect its evidence."
+            elif self.show_saved.get() and self.saved_error:
+                message = "Saved records could not be read. Check or restore the saved records file, then restart."
+            elif self.show_saved.get() and not self.saved:
+                message = "No saved records yet. Select a result and choose Save record."
+            elif self.result_query.get().strip() or self.filter.get() != "All evidence":
+                message = "No records match these filters. Clear the filter or choose All evidence."
+            elif self.show_saved.get():
+                message = "No saved records to show. Select a result and choose Save record."
+            elif self.busy:
+                message = "Searching collections. Results and the collection report will appear here."
+            elif self.report:
+                message = "No results to show. Check the collection report or try broader words or dates."
+            else:
+                message = "Search public collections. Enter a passage or topic, then choose Search collections."
             self.set_details(message + report)
             return
         self.buttons["saved"].configure(text="Remove saved" if any(r["id"] == old["id"] for old in self.saved) else "Save record")
@@ -668,7 +746,14 @@ class App:
     def open_link(self, field):
         r = self.selection()
         if r and safe_url(r.get(field, "")):
-            webbrowser.open(r[field])
+            self.status.set("Opening the link in your browser…")
+            self.root.update_idletasks()
+            try:
+                opened = webbrowser.open(r[field])
+            except (OSError, webbrowser.Error):
+                opened = False
+            self.status.set("Opened the link in your browser." if opened else
+                            "Could not open the link. Copy it and open it in your browser.")
 
     def copy_link(self):
         record = self.selection()
@@ -714,7 +799,9 @@ class App:
         try:
             data = self.read_saved_file()
         except (OSError, ValueError):
+            self.saved_error = True
             return []
+        self.saved_error = False
         strings = ("id", "title", "source", "kind", "author", "excerpt", "url")
         return [r for r in data if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in strings)
                 and r["source"] in engine.SOURCES and r["kind"] in KINDS and "year" in r
@@ -724,10 +811,13 @@ class App:
         r = self.selection()
         if not r:
             return
+        self.status.set("Saving changes to your list…")
+        self.root.update_idletasks()
         try:
             stored = self.read_saved_file()
         except (OSError, ValueError):
-            messagebox.showerror("Save failed", f"Could not read saved records. No changes were made.\nFile: {self.saved_path}")
+            self.status.set("Could not update saved records. Check the file and try again.")
+            messagebox.showerror("Save failed", f"Could not read saved records. No changes were made. Restore or repair the file, then try again.\nFile: {self.saved_path}")
             return
         updated = [old for old in stored if not isinstance(old, dict) or old.get("id") != r["id"]]
         removing = len(updated) != len(stored)
@@ -739,7 +829,8 @@ class App:
             tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(self.saved_path)
         except OSError as exc:
-            messagebox.showerror("Save failed", str(exc))
+            self.status.set("Could not update saved records. Check file permissions and try again.")
+            messagebox.showerror("Save failed", f"Check the file location and permissions, then try again.\n\n{exc}")
             return
         self.saved = self.read_saved()
         self.status.set("Removed from saved list." if removing else "Added to saved list.")
@@ -754,11 +845,15 @@ class App:
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV file", "*.csv")])
         if not path:
+            self.status.set("Export canceled.")
             return
+        self.status.set(f"Exporting {len(self.rows)} records…")
+        self.root.update_idletasks()
         try:
             write_results_csv(path, self.rows)
         except (OSError, UnicodeError, csv.Error) as exc:
-            messagebox.showerror("Export failed", str(exc))
+            self.status.set("Export failed. Choose a writable location and try again.")
+            messagebox.showerror("Export failed", f"Choose a writable location and try again.\n\n{exc}")
             return
         self.status.set(f"Exported {len(self.rows)} records.")
 

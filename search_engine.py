@@ -2,6 +2,7 @@
 
 import html
 import json
+import random
 import re
 import time
 import unicodedata
@@ -345,7 +346,7 @@ def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=Fa
         note += f" {unavailable} could not be scanned."
     next_page = page + 1 if candidates and start + len(candidates) < total and page < MAX_ARCHIVE_PAGES else None
     if page == MAX_ARCHIVE_PAGES and start + len(candidates) < total:
-        note += " Batch limit reached; narrow the query to continue."
+        note += f" Only the first {MAX_ARCHIVE_PAGES} batches are available; narrow the query to reach other candidates."
     return results, note, next_page
 
 
@@ -639,7 +640,7 @@ def translated_text(value, language):
         raise ValueError("Translation unavailable. Try again later or turn translation off to search the text as entered.") from exc
 
 
-def search(payload, api_keys=None):
+def search(payload, api_keys=None, on_progress=None):
     query, mode, sources, hint, lo, hi, language, translate, order, journals_only = validate(payload)
     api_keys = api_keys or {}
     missing = [SOURCES[source][0] for source in sources if source in KEY_INFO
@@ -669,7 +670,8 @@ def search(payload, api_keys=None):
                     rows, note, next_page = future.result()
                     if next_page:
                         continuation = dict(query=query, mode=mode, terms=terms, hint=hint, lo=lo, hi=hi,
-                                            order=order, journals_only=journals_only, page=next_page, translated=translate)
+                                            order=order, journals_only=journals_only, page=next_page, translated=translate,
+                                            visited=[1])
                 else:
                     rows, note = future.result()
                 for item in rows:
@@ -693,16 +695,32 @@ def search(payload, api_keys=None):
                 reports[source] = dict(status="unavailable", count=0, note=note)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ET.ParseError):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
+            if on_progress:
+                on_progress(len(reports), len(sources))
     return dict(results=order_results(results.values(), order), sources=[dict(id=s, **reports[s]) for s in sources],
                 terms=terms, language=language, translated_query=query if translate else "",
                 order=order, continuation=continuation)
 
 
-def continue_archive(continuation):
-    """Scan the next batch using the same query and translation as the first batch."""
+def continue_archive(continuation, explore=False):
+    """Scan an unchecked batch using the original query and filters."""
     params = dict(continuation)
     translated = params.pop("translated")
+    visited = set(params.pop("visited", range(1, params["page"])))
+    total_pages = params.pop("total_pages", None)
+    if explore:
+        _, total = archive_candidates(params["query"], params["mode"], params["terms"], params["hint"],
+                                      params["lo"], params["hi"], params["order"], params["journals_only"], 1)
+        size = LIMIT if params["mode"] == "topic" else MAX_SCANS
+        total_pages = min((total + size - 1) // size, MAX_ARCHIVE_PAGES)
+        available = [page for page in range(1, total_pages + 1) if page not in visited]
+        if not available:
+            raise ValueError("No unchecked Archive batches remain. Start a new search to explore again.")
+        params["page"] = random.choice(available)
     rows, note, next_page = archive(**params)
+    visited.add(params["page"])
+    if total_pages is not None:
+        next_page = next((page for page in range(1, total_pages + 1) if page not in visited), None)
     if translated:
         for item in rows:
             if item["kind"] == "exact":
@@ -710,8 +728,11 @@ def continue_archive(continuation):
     for item in rows:
         if item["kind"] in {"exact", "translated"} and item["excerpt"]:
             item["matched_phrase"] = params["query"]
+    updated = dict(continuation, page=next_page, visited=sorted(visited)) if next_page else None
+    if updated is not None and total_pages is not None:
+        updated["total_pages"] = total_pages
     return dict(results=rows, sources=[dict(id="archive", status="ok", count=len(rows), note=note)],
-                order=params["order"], continuation=dict(continuation, page=next_page) if next_page else None)
+                order=params["order"], continuation=updated)
 
 
 def order_results(results, order):

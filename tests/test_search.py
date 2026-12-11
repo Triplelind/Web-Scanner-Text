@@ -89,6 +89,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(data["results"][0]["kind"], "catalog")
         self.assertEqual([r["status"] for r in data["sources"]], ["ok", "unavailable"])
 
+    def test_progress_counts_completed_collections_including_failures(self):
+        record = engine.row("cleveland", 123, "Diary", "https://example.org/record")
+        providers = {"cleveland": lambda *args: ([record], ""),
+                     "wellcome": lambda *args: (_ for _ in ()).throw(TimeoutError())}
+        progress = []
+        with patch.dict(engine.PROVIDERS, providers):
+            data = engine.search(self.payload(query="diary", mode="topic", sources=["cleveland", "wellcome"]),
+                                 on_progress=lambda done, total: progress.append((done, total)))
+        self.assertEqual(progress, [(1, 2), (2, 2)])
+        self.assertEqual([r["status"] for r in data["sources"]], ["ok", "unavailable"])
+
     def test_translate_then_verify_in_target_collection(self):
         def response(url, params):
             if "mymemory" in url:
@@ -177,6 +188,64 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(next_data["results"][0]["kind"], "translated")
         self.assertEqual(next_data["results"][0]["matched_phrase"], "Un incendie à Londres")
         self.assertIsNone(next_data["continuation"])
+
+    def test_random_archive_batches_are_unique_and_preserve_the_search(self):
+        continuation = dict(query="Un incendie à Londres", mode="exact", terms=["incendie"], hint="gazette",
+                            lo=1600, hi=1899, order="oldest", journals_only=True, page=2,
+                            translated=True, visited=[1])
+        original = dict(continuation, visited=[1])
+        calls = []
+
+        def fake_archive(**kwargs):
+            calls.append(kwargs)
+            page = kwargs["page"]
+            record = engine.row("archive", str(page), "Gazette", f"https://archive.org/details/{page}",
+                                "exact", snippet="Un incendie à Londres")
+            return [record], f"Batch {page}", page + 1 if page < 4 else None
+
+        with patch.object(engine, "archive_candidates", return_value=([], 18)) as candidates:
+            with patch.object(engine, "archive", side_effect=fake_archive):
+                with patch.object(engine.random, "choice", side_effect=lambda choices: choices[-1]) as choose:
+                    random_batch = engine.continue_archive(continuation, explore=True)
+                    self.assertEqual(choose.call_args.args[0], [2, 3, 4])
+                    self.assertEqual(random_batch["continuation"]["visited"], [1, 4])
+                    self.assertEqual(random_batch["continuation"]["page"], 2)
+                    self.assertEqual(random_batch["results"][0]["kind"], "translated")
+                    self.assertEqual(random_batch["results"][0]["matched_phrase"], continuation["query"])
+                    sequential = engine.continue_archive(random_batch["continuation"])
+                    final = engine.continue_archive(sequential["continuation"], explore=True)
+        self.assertEqual(continuation, original)
+        self.assertEqual([call["page"] for call in calls], [4, 2, 3])
+        self.assertTrue(all(call["hi"] == 1899 and call["lo"] == 1600 and call["journals_only"]
+                            and call["query"] == continuation["query"] for call in calls))
+        self.assertIsNone(final["continuation"])
+        self.assertEqual(candidates.call_count, 2)
+
+        legacy = dict(continuation, page=3)
+        del legacy["visited"]
+        with patch.object(engine, "archive_candidates", return_value=([], 18)):
+            with patch.object(engine, "archive", side_effect=fake_archive):
+                with patch.object(engine.random, "choice", side_effect=lambda choices: choices[-1]) as choose:
+                    engine.continue_archive(legacy, explore=True)
+        self.assertEqual(choose.call_args.args[0], [3, 4])
+
+    def test_random_archive_scan_still_requires_verified_exact_text(self):
+        def candidates(*args):
+            page = args[-1]
+            return [{"identifier": f"page{page}good", "title": "Good"},
+                    {"identifier": f"page{page}bad", "title": "Unverified"}], 12
+
+        def ocr(identifier):
+            return ("a fire in London", "https://archive.org/example.txt") if identifier.endswith("good") else ("", "")
+
+        with patch.object(engine, "archive_candidates", side_effect=candidates), patch.object(engine, "public_ocr", side_effect=ocr):
+            first = engine.search(self.payload(sources=["archive"]))
+            with patch.object(engine.random, "choice", side_effect=lambda choices: choices[-1]):
+                explored = engine.continue_archive(first["continuation"], explore=True)
+        self.assertEqual([r["id"] for r in explored["results"]], ["archive:page3good"])
+        self.assertEqual(explored["results"][0]["kind"], "exact")
+        self.assertIn("11–12 of 12", explored["sources"][0]["note"])
+        self.assertEqual(explored["continuation"]["page"], 2)
 
     def test_wellcome_returns_dated_diary_as_catalog_record(self):
         data = {"totalResults": 2, "results": [

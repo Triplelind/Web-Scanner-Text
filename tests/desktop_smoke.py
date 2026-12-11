@@ -56,6 +56,7 @@ def run():
             assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
             assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
         assert finder.next_button.winfo_width() >= finder.next_button.winfo_reqwidth()
+        assert finder.explore_button.winfo_width() >= finder.explore_button.winfo_reqwidth()
         # Each question is editable and leaves the user's source and date choices alone.
         question_button = finder.questions_menu.master
         assert question_button.winfo_ismapped()
@@ -202,6 +203,21 @@ def run():
             assert len(finder.rows) == 2 and "Candidates 6–10 of 10." in finder.report
             assert finder.result_query.get() == "chronicle"
             assert finder.next_button.instate(["disabled"])
+        finder.continuation = {"page": 2}
+        finder.update_next_button()
+        with patch.object(app.engine, "continue_archive", return_value={
+            "results": [next_result], "order": "evidence", "continuation": None,
+            "sources": [{"id": "archive", "status": "ok", "note": "Candidates 11–15 of 15.", "count": 1}],
+        }) as explore:
+            finder.explore_button.invoke()
+            assert finder.busy and "unchecked Archive batch" in finder.status.get()
+            deadline = time.monotonic() + 5
+            while finder.busy and time.monotonic() < deadline:
+                root.update()
+                time.sleep(.015)
+            explore.assert_called_once_with({"page": 2}, explore=True)
+            assert "Candidates 11–15 of 15." in finder.report
+            assert finder.explore_button.instate(["disabled"])
         finder.result_query.set("ALICE")
         assert [r["title"] for r in finder.rows] == ["Another chronicle"]
         with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "filtered.csv")):

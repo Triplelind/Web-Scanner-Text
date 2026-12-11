@@ -4,7 +4,29 @@
 
 # Book & Archive Finder
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f57ca853127b81b865b0f994ccd4972e5f1e4d3201375ce5717358ffb072b3e5 -->
+
 A Python desktop research tool for finding historical articles, tracing passages, and discovering related documents and collection records.
+
+## Why this exists
+
+Research often begins with a question that needs evidence from another time or place. [Leonardo da Vinci's notebooks](https://www.vam.ac.uk/articles/leonardo-da-vincis-notebooks) preserve his observations and investigations of subjects including water and anatomy. In the [Queries at the end of *Opticks*](https://www.newtonproject.ox.ac.uk/view/texts/normalized/NATP00051), Isaac Newton invited others to pursue further investigation. This project supports that continuing work: it helps people follow questions across collections, find primary sources, and leave a trail for the next researcher.
+
+Enter a phrase or topic in English, search public library, archive, and museum collections, and open the original records. You can search a selected language using optional translation, compare excerpts and catalog descriptions, save leads, and export them for further study. For example, search for `religious diary` before 1900 to find catalog records; select a record to see its holding institution and follow its link.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:cbda59a80aba90aec488a7d45cf346c82a6aef16860cfed179c3406c61c0945b -->
+
+A catalog lead is not proof that a document contains the searched words. Availability, translation, and OCR limit coverage; a missing result does not prove a text is absent. The tool cannot determine whether a work is unread or answer a historical question by itself.
+
+[See two illustrated research trails](docs/research-examples.md): Leonardo and the blue sky, and Newton on bending light.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Run
 
@@ -112,7 +134,13 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 <!-- coderabbit-ai-generated-section:v1:ef684b5bf9d9f78912f6513f46dcd5f13734151fb0e3b61ed1d70aa76885af17 -->
 
-- [Internet Archive](https://archive.org/developers/md-read.html): catalog search and OCR verification in batches of up to five scans. **Scan next Archive batch** continues the previous search, preserving its language, date bounds, journal filter, and result order. Matching records accumulate without duplicate item IDs. The report shows the catalog candidate count and how many scans in each batch yielded readable OCR. Only accessible OCR files up to 2 MB are read. Use a title hint to narrow a search with many candidates.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a9a22fc7f481d8c7613dc5a65a282039e285acb13adf253a15e640ed8ddfb7ee -->
+
+- [Internet Archive](https://archive.org/developers/md-read.html): catalog search and OCR verification in batches of up to five scans. **Scan next Archive batch** continues in order; **Explore random batch** chooses an unchecked batch from the first 100 available batches. Both preserve the search language, date bounds, journal filter, and result order. The report identifies the candidate range checked and how many scans yielded readable OCR. Matching records accumulate without duplicate item IDs. Results and catalog ordering can change, and a random result is not necessarily rare or unread. Only accessible OCR files up to 2 MB are read. Narrow the query to explore beyond the first 100 batches.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 - [Delpher newspapers](https://www.delpher.nl/nl/kranten): indexed article search and verification from public OCR where available. Historic spelling and OCR errors can affect results.
@@ -140,7 +168,13 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 Catalog credits are labeled as authors, creators, contributors, associated names, publishers, or holding institutions according to the collection field. These roles alone do not establish authorship. Older saved records are displayed using their collection’s original field. CSV exports retain the original columns and append the additional credit fields.
 
-Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7caa7ba3444305ff07d6579abb7f4ebf866083d90a19533bb923bf2281aaa1b3 -->
+
+Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane. During a search, progress counts collections that have finished, including unavailable ones. The finish time is local to your computer. If no collection responds, earlier results remain available and the report explains the latest attempt.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
