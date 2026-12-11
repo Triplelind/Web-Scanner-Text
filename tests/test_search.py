@@ -12,6 +12,59 @@ class SearchTests(unittest.TestCase):
     def payload(self, **overrides):
         return {"query": "a fire in London", "mode": "exact", "sources": ["wikisource"], **overrides}
 
+    def test_xml_parser_rejects_doctypes_in_utf8_and_utf16(self):
+        document = '<!DOCTYPE x [<!ENTITY word "altered">]><x>&word;</x>'
+        for encoding in ("utf-8", "utf-16"):
+            with self.subTest(encoding=encoding), patch.object(engine, "read", return_value=document.encode(encoding)):
+                with self.assertRaises(ValueError):
+                    engine.xml_read("https://example.org/test")
+        with patch.object(engine, "read", return_value="<x>original</x>".encode("utf-16")):
+            self.assertEqual(engine.xml_read("https://example.org/test").text, "original")
+
+    def test_crossref_labels_catalog_leads_and_applies_record_years(self):
+        legacy_doi = "10.1002/(SICI)1521-3951(199911)216:1<135::AID-PSSB135>3.0.CO;2-#"
+        records = {"message": {"total-results": 4, "items": [
+            {"DOI": "10.1234/test(1)", "title": ["Solar eclipse"], "issued": {"date-parts": [[1880]]},
+             "author": [{"given": "Ada", "family": "Example"}, {"name": "Example Society"}],
+             "publisher": "Journal"},
+            {"DOI": "10.1234/new", "title": ["Modern"], "issued": {"date-parts": [[2026]]}},
+            {"DOI": "https://bad.example/", "title": ["Invalid"], "issued": {"date-parts": [[1880]]}},
+            {"DOI": legacy_doi, "title": ["Legacy identifier"], "issued": {"date-parts": [[1890]]}},
+        ]}}
+        with patch.object(engine, "get_json", return_value=records) as fetch:
+            data = engine.search(self.payload(mode="topic", query="solar eclipse", sources=["crossref"], to_year=1899))
+        self.assertEqual(len(data["results"]), 2)
+        by_id = {record["id"]: record for record in data["results"]}
+        result = by_id["crossref:10.1234/test(1)"]
+        self.assertEqual((result["kind"], result["year"], result["author"]),
+                         ("catalog", 1880, "Ada Example, Example Society"))
+        self.assertEqual(result["url"], "https://doi.org/10.1234/test%281%29")
+        self.assertEqual(result["publisher"], "Journal")
+        legacy_url = by_id["crossref:" + legacy_doi]["url"]
+        self.assertIn("%3C135%3A%3AAID-PSSB135%3E", legacy_url)
+        self.assertTrue(legacy_url.endswith("%23"))
+        self.assertIn("until-pub-date:1899-12-31", fetch.call_args.args[1]["filter"])
+
+    def test_art_institute_records_show_date_range_and_exclude_unknown_dates(self):
+        records = {"data": [
+            {"id": 1, "title": "Choirbook", "date_start": 1375, "date_end": 1399, "artist_display": "Italian"},
+            {"id": 2, "title": "Undated", "date_start": None},
+            {"id": 3, "title": "Modern", "date_start": 2000, "date_end": 2000},
+            {"id": 4, "title": "A book", "date_start": 1600, "date_end": 1600,
+             "artist_title": "Jane Example", "artist_display": "Jane Example\nEngland"},
+            {"id": "../bad", "title": "Invalid", "date_start": 1400},
+        ]}
+        with patch.object(engine, "get_json", return_value=records):
+            data = engine.search(self.payload(mode="topic", query="choirbook", sources=["artic"], to_year=1899))
+        self.assertEqual(len(data["results"]), 2)
+        by_id = {record["id"]: record for record in data["results"]}
+        result = by_id["artic:1"]
+        self.assertEqual((result["kind"], result["year"]), ("catalog", 1375))
+        self.assertEqual(result["excerpt"], "Date range: 1375–1399\nArtist display: Italian")
+        self.assertEqual(result["creators"], "")
+        self.assertEqual(result["url"], "https://www.artic.edu/artworks/1")
+        self.assertEqual(by_id["artic:4"]["creators"], "Jane Example")
+
     def test_exact_matches_line_wrapped_ocr_but_not_noncontiguous_terms(self):
         sample, match = engine.excerpt("There was a fire in Lon-\ndon last week.", "A fire in London")
         self.assertTrue(match)

@@ -290,7 +290,7 @@ class App:
         self.filter = tk.StringVar(value="All evidence")
         self.result_query = tk.StringVar()
         self.show_saved = tk.BooleanVar()
-        self.choices = {key: tk.BooleanVar(value=key not in {"wikisource", "loc", "locmanuscripts"} and
+        self.choices = {key: tk.BooleanVar(value=key not in {"wikisource", "loc", "locmanuscripts", "crossref", "artic"} and
                                            (key not in api_keys.KEY_INFO or self.has_api_key(key)))
                         for key in engine.SOURCES}
         self.report = ""

@@ -15,6 +15,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from defusedxml import ElementTree as SafeET
+
 from api_keys import KEY_INFO
 
 SOURCES = {
@@ -30,6 +32,8 @@ SOURCES = {
     "loc": ("Library of Congress Books", "Library catalog"),
     "locmanuscripts": ("Library of Congress Manuscripts", "Manuscript catalog"),
     "europepmc": ("Europe PMC", "Biomedical literature catalog"),
+    "crossref": ("Crossref", "Scholarly works catalog"),
+    "artic": ("Art Institute of Chicago", "Art and manuscript catalog"),
 }
 LANGUAGES = {
     "en": "English", "fr": "French", "es": "Spanish", "de": "German",
@@ -373,9 +377,7 @@ URN = re.compile(r"[A-Za-z0-9]+:[A-Za-z0-9]+:mpeg21:[Aa][0-9]+(?=:ocr$)")
 
 def xml_read(url):
     data = read(url, 1_000_000, timeout=8)
-    if b"<!DOCTYPE" in data.upper():
-        raise ValueError("Unexpected collection response")
-    return ET.fromstring(data)
+    return SafeET.fromstring(data, forbid_dtd=True)
 
 
 def delpher(query, mode, terms, hint, lo, hi, order="evidence"):
@@ -570,6 +572,73 @@ def europepmc(query, mode, terms, hint, lo, hi):
     return results, f"Reviewed the first {len(items)} of {data['hitCount']} literature catalog matches."
 
 
+def crossref(query, mode, terms, hint, lo, hi):
+    """Find scholarly metadata; a DOI does not guarantee readable full text."""
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    if hi is not None and hi < 1:
+        return [], "No dates in the selected range can be searched in this catalog."
+    params = {"query.bibliographic": lookup, "rows": 50}
+    filters = []
+    if lo is not None and lo > 0:
+        filters.append(f"from-pub-date:{lo:04d}-01-01")
+    if hi is not None:
+        filters.append(f"until-pub-date:{hi:04d}-12-31")
+    if filters:
+        params["filter"] = ",".join(filters)
+    message = get_json("https://api.crossref.org/works", params, timeout=12)["message"]
+    items = message["items"]
+    results = []
+    for item in items:
+        doi = item.get("DOI")
+        if not isinstance(doi, str) or not re.fullmatch(r"10\.\d{4,9}/[^\s\x00-\x1f\x7f]+", doi, re.IGNORECASE):
+            continue
+        parts = (item.get("issued") or {}).get("date-parts") or [[]]
+        date = parts[0] if isinstance(parts, list) and parts else []
+        year = date[0] if isinstance(date, list) and date and type(date[0]) is int else None
+        if not in_years(year, lo, hi):
+            continue
+        titles = item.get("title") or []
+        title = titles[0] if isinstance(titles, list) and titles else "Untitled"
+        authors = item.get("author") or []
+        names = [" ".join(str(person.get(k) or "") for k in ("given", "family")).strip()
+                 or str(person.get("name") or "").strip()
+                 for person in authors if isinstance(person, dict)] if isinstance(authors, list) else []
+        results.append(row("crossref", doi, title, "https://doi.org/" + quote(doi, safe="/"),
+                           author=", ".join(name for name in names if name), year=year,
+                           publisher=str(item.get("publisher") or ""), terms=terms))
+    return results, f"Reviewed the first {len(items)} of {message['total-results']} scholarly catalog matches."
+
+
+def artic(query, mode, terms, hint, lo, hi):
+    """Find museum records, including manuscript leaves and printed books."""
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    data = get_json("https://api.artic.edu/api/v1/artworks/search", {
+        "q": lookup, "limit": 50, "fields": "id,title,date_start,date_end,artist_title,artist_display",
+    }, timeout=12)
+    results = []
+    for item in data["data"]:
+        object_id = item.get("id")
+        if type(object_id) is not int or object_id <= 0:
+            continue
+        start, end = item.get("date_start"), item.get("date_end")
+        year = start if type(start) is int and start != 0 else None
+        if not in_years(year, lo, hi):
+            continue
+        dates = f"Date range: {start}–{end}" if year is not None and type(end) is int and end != start else ""
+        display = item.get("artist_display")
+        attribution = "Artist display: " + " ".join(display.split()) if isinstance(display, str) and display.strip() else ""
+        creator = item.get("artist_title")
+        results.append(row("artic", object_id, item.get("title"),
+                           f"https://www.artic.edu/artworks/{object_id}", year=year,
+                           creators=creator if isinstance(creator, str) else "",
+                           snippet="\n".join(value for value in (dates, attribution) if value), terms=terms))
+    return results, f"Reviewed the first {len(data['data'])} returned museum catalog records."
+
+
 def nationalarchives(query, mode, terms, hint, lo, hi):
     """Search Discovery catalog descriptions, including other UK archives."""
     lookup = catalog_query(query, mode, terms, hint)
@@ -675,7 +744,8 @@ def cleveland(query, mode, terms, hint, lo, hi):
 PROVIDERS = dict(wikisource=wikisource, archive=archive, delpher=delpher,
                  openlibrary=openlibrary, wellcome=wellcome, nationalarchives=nationalarchives,
                  smithsonian=smithsonian, europeana=europeana, cleveland=cleveland,
-                 loc=loc, locmanuscripts=locmanuscripts, europepmc=europepmc)
+                 loc=loc, locmanuscripts=locmanuscripts, europepmc=europepmc,
+                 crossref=crossref, artic=artic)
 
 
 def validate(payload):

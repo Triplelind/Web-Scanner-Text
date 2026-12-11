@@ -46,19 +46,61 @@ Download `BookArchiveFinder.exe` from the [latest GitHub release](https://github
 
 ### Run from source
 
-Install Python 3.10 or newer with Tkinter. On Ubuntu, Tkinter is provided by the `python3-tk` package. No additional Python packages are required.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3941a46e45be0a6af8a269573daa87f967745f506b6017f0f8de3cba390a815a -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c909c02128bebafe8875f9152c6c037d717afb42faf7dd3a8b36a21c8322c1e3 -->
+
+Install Python 3.10 or newer with Tkinter and virtual environment support. On Ubuntu, these are provided by the `python3-tk` and `python3-venv` packages. The commands below install the dependency in a project-local virtual environment.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d06b84168a680bef07fc356da2b6faf169f8a3c32f70d3f81e3ee8b46ff424d2 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9d6f4869727a2d0dd0bc975ccdd18d63bf68ab339a0d599398807291ce7499a3 -->
+
+Linux or macOS:
+
 ```sh
-python3 app.py
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python app.py
 ```
+
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
+```
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:4a256164b41037105bf0c2284e18f8b6d3301572566c01e77b43ad36c15d9223 -->
 
-Use `python app.py` if that is how you launch Python 3. Internet access is required for collection searches and translation. This desktop application needs a graphical session.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c8eaa517c985ffef5b626d991058bfc79113792d322e4b4dde398cd834f6d82b -->
+
+Internet access is required for collection searches and translation. This desktop application needs a graphical session.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The title uses Sans Forgetica when it is installed; otherwise it uses the system font. To use it, download the [original font from RMIT’s archived site](https://web.archive.org/web/20200611220322/http://sansforgetica.rmit/Common/Zips/Sans%20Forgetica.zip), install the OpenType file on your computer, and restart the app. RMIT licenses the font for noncommercial use with attribution. Search results and controls use the system font for readability.
 
@@ -193,7 +235,19 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 <!-- coderabbit-ai-generated-section:v1:46da254c0a5b4a47b26f53850c20d74dbab9c945292a31ebed2080ead603c329 -->
 
 - [Library of Congress Books](https://www.loc.gov/books/) and [Manuscripts](https://www.loc.gov/manuscripts/): key-free catalog leads, including historical diaries and archival collections. Select these collections in the search panel; they start unchecked because responses can be slower. Each reviews the first 50 matches and excludes undated or ambiguous records when a year filter is active.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3d34f7459b868c7e717f5f393845e994f55b102fc7bb50ae4bb335973c366c75 -->
+
 - [Europe PMC](https://europepmc.org/): key-free biomedical literature catalog, including historical articles. The first 50 matches are reviewed; its record links may lead to full text or to a publisher. Results are catalog leads, not verified text matches.
+- [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/): key-free scholarly metadata for journal articles and other works. The first 50 matches are reviewed; DOI links can lead to paywalled or unavailable texts. The year is the record's issued year.
+- [Art Institute of Chicago](https://api.artic.edu/docs/): key-free museum catalog with manuscript leaves, books, and art objects. The first 50 returned records are reviewed. Its displayed year is the beginning of the catalog's date range; ranges can extend beyond the selected end year.
+
+Crossref and the Art Institute start unchecked. Select them for **Collection search** or **Related texts**. Both provide catalog leads, not verified full-text matches.
+
+The app uses [defusedxml](https://pypi.org/project/defusedxml/) to reject document type declarations when reading newspaper XML, including declarations in UTF-16 data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - [MyMemory](https://mymemory.translated.net/doc/spec.php): optional translation, subject to provider quotas and availability.
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -226,12 +280,18 @@ Saved records are kept in `~/BookEventFinder/research_list.json`. Updates use a 
 
 ## Verify locally
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:da5a67ad5eb7e0453c64c8f1f6c8972ae09d427d4aa80729c7241fd71a26e110 -->
+
 ```sh
-python3 -m unittest discover -s tests -p 'test_*.py'
-PYTHONPATH=. xvfb-run -a python3 tests/desktop_smoke.py
+.venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+PYTHONPATH=. xvfb-run -a .venv/bin/python tests/desktop_smoke.py
 ```
 
-Use `PYTHONPATH=. python3 tests/desktop_smoke.py` from an existing graphical session.
+Use `PYTHONPATH=. .venv/bin/python tests/desktop_smoke.py` from an existing graphical session.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->

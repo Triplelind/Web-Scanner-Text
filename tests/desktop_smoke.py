@@ -35,6 +35,8 @@ def run():
 
         finder = app.App(root, data_dir=data_dir, run_search=search)
         assert not finder.choices["loc"].get() and not finder.choices["locmanuscripts"].get()
+        assert not finder.choices["crossref"].get() and not finder.choices["artic"].get()
+        assert finder.checks["crossref"].instate(["disabled"]) and finder.checks["artic"].instate(["disabled"])
         with patch.object(app.tkfont, "families", return_value=("Sans Forgetica",)):
             finder.style()
             assert root.tk.splitlist(app.ttk.Style(root).lookup("Header.TLabel", "font"))[0] == "Sans Forgetica"
