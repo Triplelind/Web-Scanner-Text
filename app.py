@@ -1,10 +1,10 @@
 """Book & Archive Finder desktop application: python3 app.py."""
 
 import csv
-import json
 import os
 import queue
 import stat
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -17,6 +17,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 import api_keys
+import research_store
 import search_engine as engine
 
 BG, PANEL, FIELD = "#e9ede9", "#f6f7f2", "#ffffff"
@@ -863,13 +864,7 @@ class App:
         self.start()
 
     def read_saved_file(self):
-        try:
-            data = json.loads(self.saved_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return []
-        if not isinstance(data, list):
-            raise ValueError("The saved records file must contain a list.")
-        return data
+        return research_store.read_saved(self.saved_path)
 
     def read_saved(self):
         try:
@@ -887,29 +882,30 @@ class App:
         r = self.selection()
         if not r:
             return
+        removing = any(old["id"] == r["id"] for old in self.saved)
         self.status.set("Saving changes to your list…")
         self.root.update_idletasks()
         try:
-            stored = self.read_saved_file()
-        except (OSError, ValueError):
+            changed = research_store.update_saved(self.saved_path, r, remove=removing)
+        except research_store.SavedListBusy as exc:
+            self.status.set(str(exc))
+            messagebox.showerror("Save failed", str(exc))
+            return
+        except research_store.InvalidSavedList:
             self.status.set("Could not update saved records. Check the file and try again.")
             messagebox.showerror("Save failed", f"Could not read saved records. No changes were made. Restore or repair the file, then try again.\nFile: {self.saved_path}")
             return
-        updated = [old for old in stored if not isinstance(old, dict) or old.get("id") != r["id"]]
-        removing = len(updated) != len(stored)
-        if not removing:
-            updated.append(r)
-        tmp = self.saved_path.with_suffix(".tmp")
-        try:
-            self.saved_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(self.saved_path)
-        except OSError as exc:
+        except (OSError, ValueError, TypeError) as exc:
             self.status.set("Could not update saved records. Check file permissions and try again.")
             messagebox.showerror("Save failed", f"Check the file location and permissions, then try again.\n\n{exc}")
             return
         self.saved = self.read_saved()
-        self.status.set("Removed from saved list." if removing else "Added to saved list.")
+        if self.saved_error:
+            self.status.set("Changes saved, but the list could not be reloaded. Check the file.")
+        elif removing:
+            self.status.set("Removed from saved list." if changed else "Already removed from saved list.")
+        else:
+            self.status.set("Added to saved list." if changed else "Already in saved list.")
         if self.show_saved.get():
             self.render()
         else:
@@ -939,6 +935,18 @@ class App:
 
 
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = tk.Tk()
+            root.withdraw()
+            finder = App(root, data_dir=Path(directory))
+            record = engine.row("wellcome", "test", "Test record", "https://example.org/test")
+            research_store.update_saved(finder.saved_path, record)
+            if research_store.read_saved(finder.saved_path) != [record]:
+                raise RuntimeError("Saved-record self-test failed")
+            root.update()
+            finder.close()
+        return
     root = tk.Tk()
     App(root)
     root.mainloop()

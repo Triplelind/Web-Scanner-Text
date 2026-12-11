@@ -28,9 +28,21 @@ A catalog lead is not proof that a document contains the searched words. Availab
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5647ac430757db2a80d68a24fa00f2eba17c1558bff691bf635b64e2521b7b72 -->
+
 ## Run
 
+### Windows download
+
+Download `BookArchiveFinder.exe` from the [latest GitHub release](https://github.com/Triplelind/Web-Scanner-Text/releases/latest) and open it. The Windows x64 executable includes Python and Tkinter; internet access is needed to search collections. Windows may display a warning because the executable is not digitally signed. The release also provides a SHA-256 checksum for checking the download.
+
+### Run from source
+
 Install Python 3.10 or newer with Tkinter. On Ubuntu, Tkinter is provided by the `python3-tk` package. No additional Python packages are required.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 python3 app.py
@@ -198,7 +210,13 @@ Coverage depends on what institutions have digitized, the metadata returned, and
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Saved records are kept in `~/BookEventFinder/research_list.json`. The previous desktop application, its batch import, and its original saved list remain available with `python3 book_event_finder_v7.py`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:332ac1387cdd7a8d6975e0fa44c87e2ee33f91ccce62fbd59958b164192e0a40 -->
+
+Saved records are kept in `~/BookEventFinder/research_list.json`. Updates use a temporary file and a lock so two current app windows cannot overwrite each other’s changes. If another window is saving, try again. New saved-list files are private to your user on Unix; existing file permissions are preserved. The previous desktop application, its batch import, and its original saved list remain available with `python3 book_event_finder_v7.py`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Verify locally
 
