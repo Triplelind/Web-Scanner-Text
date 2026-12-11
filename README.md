@@ -14,7 +14,15 @@ Install Python 3.10 or newer with Tkinter. On Ubuntu, Tkinter is provided by the
 python3 app.py
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4a256164b41037105bf0c2284e18f8b6d3301572566c01e77b43ad36c15d9223 -->
+
 Use `python app.py` if that is how you launch Python 3. Internet access is required for collection searches and translation. This desktop application needs a graphical session.
+
+The title uses Sans Forgetica when it is installed; otherwise it uses the system font. To use it, download the [original font from RMIT’s archived site](https://web.archive.org/web/20200611220322/http://sansforgetica.rmit/Common/Zips/Sans%20Forgetica.zip), install the OpenType file on your computer, and restart the app. RMIT licenses the font for noncommercial use with attribution. Search results and controls use the system font for readability.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Search
 

@@ -29,6 +29,13 @@ def run():
                     "continuation": {"page": 2}}
 
         finder = app.App(root, data_dir=data_dir, run_search=search)
+        with patch.object(app.tkfont, "families", return_value=("Sans Forgetica",)):
+            finder.style()
+            assert root.tk.splitlist(app.ttk.Style(root).lookup("Header.TLabel", "font"))[0] == "Sans Forgetica"
+        with patch.object(app.tkfont, "families", return_value=()):
+            finder.style()
+            assert root.tk.splitlist(app.ttk.Style(root).lookup("Header.TLabel", "font"))[0] == "TkDefaultFont"
+        finder.style()
         root.deiconify()
         root.geometry("965x815")
         root.update()
@@ -42,9 +49,12 @@ def run():
         for action in finder.buttons.values():
             assert action.winfo_ismapped()
             assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
+            assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
+        assert finder.next_button.winfo_width() >= finder.next_button.winfo_reqwidth()
         # Each question is editable and leaves the user's source and date choices alone.
         question_button = finder.questions_menu.master
         assert question_button.winfo_ismapped()
+        assert question_button.winfo_width() >= question_button.winfo_reqwidth()
         assert question_button.winfo_rootx() + question_button.winfo_width() <= finder.search_canvas.winfo_rootx() + finder.search_canvas.winfo_width()
         original_sources = {key: value.get() for key, value in finder.choices.items()}
         finder.mode.set("topic")

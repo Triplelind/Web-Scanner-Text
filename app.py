@@ -11,15 +11,16 @@ import tkinter as tk
 import unicodedata
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 from urllib.parse import urlsplit
 
 import api_keys
 import search_engine as engine
 
-BG, PANEL, FIELD = "#121917", "#1b2520", "#26332b"
-TEXT, MUTED, ACCENT = "#e7eee5", "#afc0b1", "#c0dd8e"
-GOLD = "#d7b674"
+BG, PANEL, FIELD = "#e9ede9", "#f6f7f2", "#ffffff"
+TEXT, MUTED, ACCENT = "#1b2c2a", "#455b56", "#215f56"
+BORDER, BUTTON, HOVER = "#71877e", "#e1eae4", "#ccdfd2"
+SELECTED, ALTERNATE, GOLD = ACCENT, "#eef4ef", "#8a5a1a"
 DATA = Path.home() / "BookEventFinder"
 KINDS = {"exact": "Exact wording", "translated": "Translated wording", "text": "Related excerpt", "catalog": "Catalog record"}
 MODES = {
@@ -210,30 +211,38 @@ class App:
         s.configure("Panel.TFrame", background=PANEL)
         s.configure("Panel.TLabel", background=PANEL)
         s.configure("Muted.TLabel", background=PANEL, foreground=MUTED)
-        s.configure("Header.TLabel", font=("TkDefaultFont", 30, "bold"))
+        families = {family.casefold(): family for family in tkfont.families(self.root)}
+        forgetica = families.get("sans forgetica")
+        header_font = (forgetica, 30) if forgetica else ("TkDefaultFont", 30, "bold")
+        s.configure("Header.TLabel", font=header_font)
         s.configure("Index.TLabel", foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
         s.configure("Section.TLabel", background=PANEL, foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
         s.configure("Title.TLabel", background=PANEL, font=("TkDefaultFont", 16, "bold"))
-        s.configure("TButton", background=FIELD, borderwidth=0, relief="flat", padding=(9, 6))
-        s.map("TButton", background=[("active", "#35443a")], foreground=[("disabled", MUTED)])
-        s.configure("Primary.TButton", background=ACCENT, foreground=BG, padding=(12, 8), font=("TkDefaultFont", 11, "bold"))
-        s.map("Primary.TButton", background=[("disabled", FIELD), ("active", "#d4e9ad")],
-              foreground=[("disabled", MUTED), ("!disabled", BG)])
-        s.configure("TMenubutton", background=FIELD, borderwidth=0, relief="flat", padding=(9, 6))
-        s.map("TMenubutton", background=[("active", "#35443a")])
-        s.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=4)
-        s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, padding=3)
+        s.configure("TButton", background=BUTTON, bordercolor=BORDER, borderwidth=1, relief="flat", padding=(6, 6))
+        s.map("TButton", background=[("active", HOVER)], foreground=[("disabled", MUTED)])
+        s.configure("Primary.TButton", background=ACCENT, foreground=FIELD, padding=(12, 8), font=("TkDefaultFont", 11, "bold"))
+        s.map("Primary.TButton", background=[("disabled", BUTTON), ("active", "#17483f")],
+              foreground=[("disabled", MUTED), ("!disabled", FIELD)])
+        s.configure("TMenubutton", background=BUTTON, borderwidth=0, relief="flat", padding=(4, 6))
+        s.map("TMenubutton", background=[("active", HOVER)])
+        s.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BORDER, padding=4)
+        s.configure("TCombobox", fieldbackground=FIELD, background=BUTTON, foreground=TEXT,
+                    bordercolor=BORDER, arrowcolor=TEXT, padding=3)
         s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
+        self.root.option_add("*TCombobox*Listbox.background", FIELD)
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", SELECTED)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", FIELD)
         for widget in ("TRadiobutton", "TCheckbutton"):
             s.configure(widget, background=PANEL, padding=3)
-            s.map(widget, background=[("active", FIELD)], foreground=[("disabled", MUTED)])
+            s.map(widget, background=[("active", BUTTON)], foreground=[("disabled", MUTED)])
         s.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT,
                     font=("TkDefaultFont", 11), rowheight=32, borderwidth=0)
-        s.map("Treeview", background=[("selected", "#405639")], foreground=[("selected", "#ffffff")])
-        s.configure("Treeview.Heading", background="#304138", foreground=TEXT, padding=6, borderwidth=0, relief="flat")
-        s.map("Treeview.Heading", background=[("active", "#40564a")])
-        s.configure("Vertical.TScrollbar", background="#52675a", troughcolor=PANEL, bordercolor=PANEL,
-                    arrowcolor=TEXT, lightcolor="#52675a", darkcolor="#52675a")
+        s.map("Treeview", background=[("selected", SELECTED)], foreground=[("selected", FIELD)])
+        s.configure("Treeview.Heading", background=BUTTON, foreground=TEXT, padding=6, borderwidth=0, relief="flat")
+        s.map("Treeview.Heading", background=[("active", HOVER)])
+        s.configure("Vertical.TScrollbar", background=BORDER, troughcolor=PANEL, bordercolor=PANEL,
+                    arrowcolor=FIELD, lightcolor=BORDER, darkcolor=BORDER)
         s.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
 
     def label(self, parent, text, style="Panel.TLabel"):
@@ -242,7 +251,8 @@ class App:
     def textbox(self, parent, height, width, state="normal"):
         return tk.Text(parent, height=height, width=width, wrap="word", bg=FIELD, fg=TEXT,
                        insertbackground=TEXT, padx=8, pady=5, state=state, relief="flat",
-                       highlightthickness=1, highlightbackground=FIELD, highlightcolor=ACCENT,
+                       highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
+                       selectbackground=SELECTED, selectforeground=FIELD,
                        font=("TkDefaultFont", 10))
 
     def build(self):
@@ -354,7 +364,7 @@ class App:
                                            ("downloads", "Downloads", 95, 95)):
             self.table.heading(key, text=label, anchor="w")
             self.table.column(key, width=width, minwidth=minimum, stretch=key == "title")
-        self.table.tag_configure("alternate", background="#2b3931")
+        self.table.tag_configure("alternate", background=ALTERNATE)
         self.table.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(grid, command=self.table.yview)
         scroll.pack(side="right", fill="y")
