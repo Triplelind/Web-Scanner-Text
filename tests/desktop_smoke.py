@@ -23,7 +23,8 @@ def run():
             assert payload["mode"] == "exact" and payload["to_year"] == 1899
             assert payload["sources"] == ["archive", "delpher"]
             return {"results": [result], "sources": [{"id": "wikisource", "status": "ok", "note": "", "count": 1},
-                                                    {"id": "archive", "status": "unavailable", "note": "Unavailable", "count": 0}]}
+                                                    {"id": "archive", "status": "unavailable", "note": "Unavailable", "count": 0}],
+                    "continuation": {"page": 2}}
 
         finder = app.App(root, data_dir=data_dir, run_search=search)
         finder.text.insert("1.0", "a fire in London")
@@ -41,6 +42,20 @@ def run():
         with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "results.csv")):
             finder.export_csv()
         assert "Exact wording" in (data_dir / "results.csv").read_text()
+        next_result = row("archive", "historic", "Another chronicle", "https://archive.org/details/historic",
+                          "exact", year=1667, snippet="a fire in London")
+        with patch.object(app.engine, "continue_archive", return_value={
+            "results": [result, next_result], "order": "evidence", "continuation": None,
+            "sources": [{"id": "archive", "status": "ok", "note": "Candidates 6–10 of 10.", "count": 2}],
+        }):
+            assert not finder.next_button.instate(["disabled"])
+            finder.next_archive()
+            deadline = time.monotonic() + 5
+            while finder.busy and time.monotonic() < deadline:
+                root.update()
+                time.sleep(.015)
+            assert len(finder.rows) == 2 and "Candidates 6–10 of 10." in finder.report
+            assert finder.next_button.instate(["disabled"])
         finder.show_saved.set(True)
         finder.render()
         finder.table.selection_set("0")

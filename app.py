@@ -49,6 +49,7 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.inbox = queue.Queue()
         self.busy = False
+        self.continuation = None
         self.results, self.rows = [], []
         self.saved = self.read_saved()
         self.mode = tk.StringVar(value="exact")
@@ -165,6 +166,8 @@ class App:
         cmb.bind("<<ComboboxSelected>>", lambda _: self.render())
         ttk.Checkbutton(controls, text="Saved list", variable=self.show_saved, command=self.render).pack(side="left", padx=8)
         ttk.Button(controls, text="Export CSV", command=self.export_csv).pack(side="right")
+        self.next_button = ttk.Button(controls, text="Scan next Archive batch", command=self.next_archive, state="disabled")
+        self.next_button.pack(side="right", padx=(0, 4))
         grid = ttk.Frame(right, style="Panel.TFrame")
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
@@ -240,23 +243,31 @@ class App:
         except ValueError as exc:
             self.status.set(str(exc))
             return
+        self.run_lookup(self.run_search, payload, append=False)
+
+    def next_archive(self):
+        if not self.busy and self.continuation and not self.show_saved.get():
+            self.run_lookup(engine.continue_archive, self.continuation, append=True)
+
+    def run_lookup(self, action, payload, append):
         self.busy = True
-        self.status.set("Searching selected collections…")
+        self.status.set("Scanning the next Internet Archive batch…" if append else "Searching selected collections…")
+        self.next_button.state(["disabled"])
         self.search_button.state(["disabled"])
         self.progress.start()
-        threading.Thread(target=self.lookup, args=(payload,), daemon=True).start()
+        threading.Thread(target=self.lookup, args=(action, payload, append), daemon=True).start()
 
-    def lookup(self, payload):
+    def lookup(self, action, payload, append):
         try:
-            self.inbox.put((self.run_search(payload), None))
+            self.inbox.put((action(payload), None, append))
         except ValueError as exc:
-            self.inbox.put((None, str(exc)))
+            self.inbox.put((None, str(exc), append))
         except Exception as exc:
-            self.inbox.put((None, f"Search stopped ({type(exc).__name__}). Try again."))
+            self.inbox.put((None, f"Search stopped ({type(exc).__name__}). Try again.", append))
 
     def poll(self):
         try:
-            data, error = self.inbox.get_nowait()
+            data, error, append = self.inbox.get_nowait()
         except queue.Empty:
             pass
         else:
@@ -266,22 +277,39 @@ class App:
             if error:
                 self.status.set(error)
             else:
-                self.results = data["results"]
+                old = {r["id"]: r for r in self.results} if append else {}
+                for record in data["results"]:
+                    previous = old.get(record["id"])
+                    if previous is None or (engine.weight(record), len(record["terms"])) > (
+                        engine.weight(previous), len(previous["terms"])
+                    ):
+                        old[record["id"]] = record
+                self.results = engine.order_results(old.values(), data.get("order", "evidence"))
+                self.continuation = data.get("continuation")
                 self.show_saved.set(False)
-                self.filter.set("All evidence")
-                self.report = "\n".join(
+                if not append:
+                    self.filter.set("All evidence")
+                batch_report = "\n".join(
                     f"{engine.SOURCES[s['id']][0]}: " +
                     (f"{s['count']} returned. " if s["status"] == "ok" else "Unavailable. ") + s["note"]
                     for s in data["sources"]
                 )
                 if data.get("translated_query"):
-                    self.report = f"Searched in {engine.LANGUAGES[data['language']]}: {data['translated_query']}\n\n" + self.report
+                    batch_report = f"Searched in {engine.LANGUAGES[data['language']]}: {data['translated_query']}\n\n" + batch_report
+                self.report = self.report + "\n" + batch_report if append else batch_report
                 failed = sum(s["status"] != "ok" for s in data["sources"])
-                self.status.set(f"{len(self.results)} results   •   {len(data['sources']) - failed}/{len(data['sources'])} collections responded")
+                self.status.set(f"{len(self.results)} unique results • Archive batch complete" if append else
+                                f"{len(self.results)} results   •   {len(data['sources']) - failed}/{len(data['sources'])} collections responded")
                 self.render()
+            self.update_next_button()
         self.pending = self.root.after(80, self.poll)
 
+    def update_next_button(self):
+        available = self.continuation and not self.busy and not self.show_saved.get()
+        self.next_button.state(["!disabled"] if available else ["disabled"])
+
     def render(self):
+        self.update_next_button()
         which = self.filter.get()
         src = self.saved if self.show_saved.get() else self.results
         self.rows = [r for r in src if which == "All evidence" or KINDS[r["kind"]] == which]

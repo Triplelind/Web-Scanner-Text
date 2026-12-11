@@ -3,11 +3,13 @@
 import html
 import json
 import re
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
@@ -32,6 +34,7 @@ YEAR = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
 LIMIT = 10
 MAX_OCR = 2_000_000
 MAX_SCANS = 5
+MAX_ARCHIVE_PAGES = 100
 AGENT = "WebScannerText/1.0 (https://github.com/Triplelind/Web-Scanner-Text)"
 
 
@@ -99,11 +102,20 @@ def excerpt(text, query, terms=()):
 
 def read(url, cap, timeout=5):
     req = Request(url, headers={"User-Agent": AGENT, "Accept-Encoding": "identity"})
-    with closing(urlopen(req, timeout=timeout)) as response:
-        data = response.read(cap + 1)
-    if len(data) > cap:
-        raise ValueError("Provider response exceeds size limit")
-    return data
+    for attempt in range(2):
+        try:
+            with closing(urlopen(req, timeout=timeout)) as response:
+                data = response.read(cap + 1)
+            if len(data) > cap:
+                raise ValueError("Provider response exceeds size limit")
+            return data
+        except HTTPError as exc:
+            if attempt or exc.code not in (500, 502, 503, 504) or exc.headers.get("Retry-After"):
+                raise
+        except (URLError, TimeoutError, ConnectionError):
+            if attempt:
+                raise
+        time.sleep(0.35)
 
 
 def get_json(url, params=()):
@@ -162,10 +174,10 @@ def wikisource(query, mode, terms, hint, lo, hi, language="en"):
     return results, ""
 
 
-def archive_candidates(query, mode, terms, hint, lo, hi, order="evidence", journals_only=False):
+def archive_candidates(query, mode, terms, hint, lo, hi, order="evidence", journals_only=False, page=1):
     subject = " ".join(tokens(hint or query)) if hint or mode == "topic" else (" OR ".join(terms[:4]) or '"' + " ".join(tokens(query)) + '"')
     if not subject:
-        return []
+        return [], 0
     expression = f'({subject}) AND mediatype:texts'
     if hint:
         expression = f'title:"{subject}" AND mediatype:texts'
@@ -175,11 +187,14 @@ def archive_candidates(query, mode, terms, hint, lo, hi, order="evidence", journ
         expression += ' AND format:"DjVuTXT" AND NOT access-restricted-item:true'
     if lo is not None or hi is not None:
         expression += f" AND year:[{lo if lo is not None else '*'} TO {hi if hi is not None else '*'}]"
-    params = [("q", expression), ("rows", str(MAX_SCANS if mode != "topic" else LIMIT)), ("output", "json")]
+    params = [("q", expression), ("rows", str(MAX_SCANS if mode != "topic" else LIMIT)),
+              ("page", str(page)), ("output", "json")]
     params += [("fl[]", field) for field in ("identifier", "title", "creator", "year", "downloads")]
     if order in {"rare", "oldest"}:
         params += [("sort[]", "downloads asc" if order == "rare" else "year asc")]
-    return get_json("https://archive.org/advancedsearch.php", params)["response"]["docs"]
+    params += [("sort[]", "identifier asc")]
+    response = get_json("https://archive.org/advancedsearch.php", params)["response"]
+    return response["docs"], int(response["numFound"])
 
 
 def public_ocr(id_):
@@ -204,8 +219,8 @@ def try_ocr(id_):
         return "", ""
 
 
-def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=False):
-    candidates = archive_candidates(query, mode, terms, hint, lo, hi, order, journals_only)
+def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=False, page=1):
+    candidates, total = archive_candidates(query, mode, terms, hint, lo, hi, order, journals_only, page)
     selected = [(item, item["identifier"], extract_year(item.get("year"))) for item in candidates
                 if IDENTIFIER.fullmatch(str(item.get("identifier", "")))
                 and in_years(extract_year(item.get("year")), lo, hi)]
@@ -238,10 +253,20 @@ def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=Fa
             collect(pool.map(try_ocr, (id_ for _, id_, _ in selected)))
     else:
         collect(("", "") for _ in selected)
-    note = "" if mode == "topic" else f"Checked {scanned} of {len(candidates)} candidate books for public OCR."
+    size = LIMIT if mode == "topic" else MAX_SCANS
+    start = (page - 1) * size
+    if candidates:
+        note = f"Candidates {start + 1}–{start + len(candidates)} of {total} catalog matches."
+    else:
+        note = "No further catalog candidates."
+    if mode != "topic":
+        note += f" Read public OCR for {scanned} of {len(candidates)} in this batch."
     if unavailable:
         note += f" {unavailable} could not be scanned."
-    return results, note
+    next_page = page + 1 if candidates and start + len(candidates) < total and page < MAX_ARCHIVE_PAGES else None
+    if page == MAX_ARCHIVE_PAGES and start + len(candidates) < total:
+        note += " Batch limit reached; narrow the query to continue."
+    return results, note, next_page
 
 
 URN = re.compile(r"[A-Za-z0-9]+:[A-Za-z0-9]+:mpeg21:[Aa][0-9]+(?=:ocr$)")
@@ -412,6 +437,7 @@ def search(payload):
         hint = translated_text(hint, language)
     terms = keywords(query) or keywords(hint)
     results, reports = {}, {}
+    continuation = None
     with ThreadPoolExecutor(max_workers=len(sources)) as pool:
         futures = {
             pool.submit(PROVIDERS[source], query, mode, terms, hint, lo, hi,
@@ -423,7 +449,13 @@ def search(payload):
         for future in as_completed(futures):
             source = futures[future]
             try:
-                rows, note = future.result()
+                if source == "archive":
+                    rows, note, next_page = future.result()
+                    if next_page:
+                        continuation = dict(query=query, mode=mode, terms=terms, hint=hint, lo=lo, hi=hi,
+                                            order=order, journals_only=journals_only, page=next_page, translated=translate)
+                else:
+                    rows, note = future.result()
                 for item in rows:
                     item["language"] = language if source == "wikisource" else ""
                     if translate and item["kind"] == "exact":
@@ -434,6 +466,25 @@ def search(payload):
                 reports[source] = dict(status="ok", count=len(rows), note=note)
             except (OSError, ValueError, KeyError, TypeError, ET.ParseError):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
+    return dict(results=order_results(results.values(), order), sources=[dict(id=s, **reports[s]) for s in sources],
+                terms=terms, language=language, translated_query=query if translate else "",
+                order=order, continuation=continuation)
+
+
+def continue_archive(continuation):
+    """Scan the next batch using the same query and translation as the first batch."""
+    params = dict(continuation)
+    translated = params.pop("translated")
+    rows, note, next_page = archive(**params)
+    if translated:
+        for item in rows:
+            if item["kind"] == "exact":
+                item["kind"] = "translated"
+    return dict(results=rows, sources=[dict(id="archive", status="ok", count=len(rows), note=note)],
+                order=params["order"], continuation=dict(continuation, page=next_page) if next_page else None)
+
+
+def order_results(results, order):
     def rank(item):
         evidence = (-weight(item), -len(item["terms"]))
         tie = (item["title"].casefold(), item["id"])
@@ -445,8 +496,7 @@ def search(payload):
             return (value is None, value or 0, *evidence, *tie)
         return (*evidence, *tie)
 
-    return dict(results=sorted(results.values(), key=rank), sources=[dict(id=s, **reports[s]) for s in sources],
-                terms=terms, language=language, translated_query=query if translate else "")
+    return sorted(results, key=rank)
 
 
 def weight(item):

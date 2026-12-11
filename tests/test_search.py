@@ -1,3 +1,4 @@
+import io
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -50,7 +51,7 @@ class SearchTests(unittest.TestCase):
         def ocr(id_):
             return ("There was a fire in London.", "https://archive.org/example.txt") if id_ == "archive-a" else ("", "")
 
-        with patch.object(engine, "archive_candidates", return_value=items), patch.object(engine, "public_ocr", side_effect=ocr):
+        with patch.object(engine, "archive_candidates", return_value=(items, 2)), patch.object(engine, "public_ocr", side_effect=ocr):
             data = engine.search(self.payload(sources=["archive"]))
         self.assertEqual([r["id"] for r in data["results"]], ["archive:archive-a"])
         self.assertIn("1 could not be scanned", data["sources"][0]["note"])
@@ -95,9 +96,36 @@ class SearchTests(unittest.TestCase):
         base = "https://archive.org/details/"
         records = [engine.row("archive", key, key, base + key, downloads=count)
                    for key, count in (("unknown", None), ("b", 9), ("a", 0))]
-        with patch.dict(engine.PROVIDERS, archive=lambda *args, **kwargs: (records, "")):
+        with patch.dict(engine.PROVIDERS, archive=lambda *args, **kwargs: (records, "", None)):
             data = engine.search(self.payload(mode="topic", sources=["archive"], order="rare", journals_only=True))
         self.assertEqual([r["downloads"] for r in data["results"]], [0, 9, None])
+
+    def test_provider_read_retries_one_transient_timeout(self):
+        with patch.object(engine, "urlopen", side_effect=[TimeoutError(), io.BytesIO(b"ok")]) as open_url:
+            with patch.object(engine.time, "sleep"):
+                self.assertEqual(engine.read("https://example.org", 10), b"ok")
+        self.assertEqual(open_url.call_count, 2)
+
+    def test_archive_pagination_preserves_original_query_and_details(self):
+        one = engine.row("archive", "a", "First result", "https://archive.org/details/a", "exact")
+        two = engine.row("archive", "b", "Next result", "https://archive.org/details/b", "exact")
+
+        def fake_archive(*args, **kwargs):
+            if kwargs.get("page", 1) == 1:
+                return [one], "Candidates 1–5 of 6.", 2
+            self.assertEqual(kwargs["page"], 2)
+            self.assertEqual(kwargs["query"], "Un incendie à Londres")
+            self.assertEqual(kwargs["hi"], 1899)
+            return [two], "Candidates 6–6 of 6.", None
+
+        with patch.dict(engine.PROVIDERS, archive=fake_archive), patch.object(engine, "archive", new=fake_archive):
+            with patch.object(engine, "translated_text", side_effect=["Un incendie à Londres", ""]) as translate:
+                data = engine.search(self.payload(language="fr", translate=True, sources=["archive"], to_year=1899))
+                next_data = engine.continue_archive(data["continuation"])
+
+        self.assertEqual(translate.call_count, 2)
+        self.assertEqual(next_data["results"][0]["kind"], "translated")
+        self.assertIsNone(next_data["continuation"])
 
     def test_year_cutoff_does_not_label_undated_records_as_old(self):
         self.assertFalse(engine.in_years(None, None, 1899))

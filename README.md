@@ -39,7 +39,13 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 ## Collection coverage
 
-- [Internet Archive](https://archive.org/developers/md-read.html): catalog search and verification against OCR from up to five candidate scans. Only accessible OCR files up to 2 MB are read. Search with a title hint to narrow this limited scan.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ef684b5bf9d9f78912f6513f46dcd5f13734151fb0e3b61ed1d70aa76885af17 -->
+
+- [Internet Archive](https://archive.org/developers/md-read.html): catalog search and OCR verification in batches of up to five scans. **Scan next Archive batch** continues the previous search, preserving its language, date bounds, journal filter, and result order. Matching records accumulate without duplicate item IDs. The report shows the catalog candidate count and how many scans in each batch yielded readable OCR. Only accessible OCR files up to 2 MB are read. Use a title hint to narrow a search with many candidates.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - [Delpher newspapers](https://www.delpher.nl/nl/kranten): indexed article search and verification from public OCR where available. Historic spelling and OCR errors can affect results.
 - [Wikisource](https://www.mediawiki.org/wiki/API:Search): indexed pages in the chosen language, verified against returned snippets.
 - [Open Library](https://openlibrary.org/dev/docs/api/search) and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads.
