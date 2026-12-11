@@ -19,6 +19,7 @@ import search_engine as engine
 
 BG, PANEL, FIELD = "#121917", "#1b2520", "#26332b"
 TEXT, MUTED, ACCENT = "#e7eee5", "#afc0b1", "#c0dd8e"
+GOLD = "#d7b674"
 DATA = Path.home() / "BookEventFinder"
 KINDS = {"exact": "Exact wording", "translated": "Translated wording", "text": "Related excerpt", "catalog": "Catalog record"}
 MODES = {
@@ -52,6 +53,23 @@ def safe_url(value):
         return url.scheme == "https" and bool(url.hostname)
     except (ValueError, TypeError, AttributeError):
         return False
+
+
+def archive_art(parent):
+    """Draw a small book and rising sun using only Tk's canvas."""
+    canvas = tk.Canvas(parent, width=170, height=92, bg=BG, highlightthickness=0)
+    canvas.create_oval(71, 11, 99, 39, outline=GOLD, width=2)
+    for x1, y1, x2, y2 in ((85, 2, 85, 6), (64, 8, 68, 12), (102, 12, 106, 8),
+                           (57, 25, 63, 25), (107, 25, 113, 25)):
+        canvas.create_line(x1, y1, x2, y2, fill=GOLD, width=2)
+    canvas.create_line(30, 48, 47, 43, 66, 44, 85, 51, 104, 44, 123, 43, 140, 48,
+                       140, 76, 122, 72, 103, 73, 85, 81, 67, 73, 48, 72, 30, 76, 30, 48,
+                       fill=ACCENT, width=2, smooth=True)
+    canvas.create_line(85, 51, 85, 80, fill=ACCENT, width=2)
+    for points in ((40, 53, 58, 51, 75, 56), (40, 62, 58, 60, 75, 65),
+                   (95, 56, 112, 51, 130, 53), (95, 65, 112, 60, 130, 62)):
+        canvas.create_line(*points, fill=MUTED, smooth=True)
+    return canvas
 
 
 def csv_cell(value):
@@ -196,19 +214,26 @@ class App:
         s.configure("Index.TLabel", foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
         s.configure("Section.TLabel", background=PANEL, foreground=ACCENT, font=("TkFixedFont", 11, "bold"))
         s.configure("Title.TLabel", background=PANEL, font=("TkDefaultFont", 16, "bold"))
-        s.configure("TButton", background=FIELD, padding=(8, 5))
+        s.configure("TButton", background=FIELD, borderwidth=0, relief="flat", padding=(9, 6))
         s.map("TButton", background=[("active", "#35443a")], foreground=[("disabled", MUTED)])
         s.configure("Primary.TButton", background=ACCENT, foreground=BG, padding=(12, 8), font=("TkDefaultFont", 11, "bold"))
-        s.map("Primary.TButton", background=[("disabled", FIELD), ("active", "#d4e9ad")])
+        s.map("Primary.TButton", background=[("disabled", FIELD), ("active", "#d4e9ad")],
+              foreground=[("disabled", MUTED), ("!disabled", BG)])
+        s.configure("TMenubutton", background=FIELD, borderwidth=0, relief="flat", padding=(9, 6))
+        s.map("TMenubutton", background=[("active", "#35443a")])
         s.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=4)
         s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, padding=3)
         s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
         for widget in ("TRadiobutton", "TCheckbutton"):
             s.configure(widget, background=PANEL, padding=3)
             s.map(widget, background=[("active", FIELD)], foreground=[("disabled", MUTED)])
-        s.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT, rowheight=28, borderwidth=0)
+        s.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=TEXT,
+                    font=("TkDefaultFont", 11), rowheight=32, borderwidth=0)
         s.map("Treeview", background=[("selected", "#405639")], foreground=[("selected", "#ffffff")])
-        s.configure("Treeview.Heading", background=PANEL, foreground=ACCENT, padding=6)
+        s.configure("Treeview.Heading", background="#304138", foreground=TEXT, padding=6, borderwidth=0, relief="flat")
+        s.map("Treeview.Heading", background=[("active", "#40564a")])
+        s.configure("Vertical.TScrollbar", background="#52675a", troughcolor=PANEL, bordercolor=PANEL,
+                    arrowcolor=TEXT, lightcolor="#52675a", darkcolor="#52675a")
         s.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
 
     def label(self, parent, text, style="Panel.TLabel"):
@@ -223,9 +248,12 @@ class App:
     def build(self):
         top = ttk.Frame(self.root, padding=(24, 14, 24, 12))
         top.pack(fill="x")
-        self.label(top, "RESEARCH DESK    /    PUBLIC COLLECTIONS", "Index.TLabel")
-        self.label(top, "Book & Archive Finder", "Header.TLabel")
-        self.label(top, "Trace a passage. Find related works. Inspect the evidence.", "TLabel")
+        archive_art(top).pack(side="right", padx=(12, 0))
+        heading = ttk.Frame(top)
+        heading.pack(side="left", fill="x", expand=True)
+        self.label(heading, "RESEARCH DESK    /    PUBLIC COLLECTIONS", "Index.TLabel")
+        self.label(heading, "Book & Archive Finder", "Header.TLabel")
+        self.label(heading, "Trace a passage. Find related works. Inspect the evidence.", "TLabel")
         body = ttk.Panedwindow(self.root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=24, pady=(0, 8))
         search_panel = ttk.Frame(body, style="Panel.TFrame")
@@ -321,10 +349,12 @@ class App:
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
                                   height=6, selectmode="browse")
-        for key, label, width in (("title", "Title", 170), ("source", "Collection", 125),
-                                  ("kind", "Evidence", 125), ("year", "Year", 48), ("downloads", "Downloads", 85)):
-            self.table.heading(key, text=label)
-            self.table.column(key, width=width, minwidth=width, stretch=key == "title")
+        for key, label, width, minimum in (("title", "Title", 100, 100), ("source", "Collection", 160, 160),
+                                           ("kind", "Evidence", 125, 125), ("year", "Year", 50, 50),
+                                           ("downloads", "Downloads", 95, 95)):
+            self.table.heading(key, text=label, anchor="w")
+            self.table.column(key, width=width, minwidth=minimum, stretch=key == "title")
+        self.table.tag_configure("alternate", background="#2b3931")
         self.table.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(grid, command=self.table.yview)
         scroll.pack(side="right", fill="y")
@@ -334,7 +364,9 @@ class App:
         self.label(right, "MATCH DETAILS", "Section.TLabel")
         details_frame = ttk.Frame(right, style="Panel.TFrame")
         details_frame.pack(fill="x", pady=3)
-        self.details = self.textbox(details_frame, 7, 1, "disabled")
+        self.details = self.textbox(details_frame, 6, 1, "disabled")
+        self.details.configure(font=("TkDefaultFont", 11), spacing1=2)
+        self.details.tag_configure("record_title", font=("TkDefaultFont", 12, "bold"), spacing3=4)
         self.details.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(details_frame, command=self.details.yview)
         scroll.pack(side="right", fill="y")
@@ -533,15 +565,18 @@ class App:
             count = r.get("downloads")
             self.table.insert("", "end", iid=str(index),
                               values=(r["title"], engine.SOURCES[r["source"]][0], KINDS[r["kind"]],
-                                      year, count if count is not None else "—"))
+                                      year, count if count is not None else "—"),
+                              tags=("alternate",) if index % 2 else ())
         title = "Saved records" if self.show_saved.get() else "Results"
         self.summary.set(f"{title}  /  {len(self.rows)}" if self.report or self.show_saved.get() else "No search run yet")
         self.show_details()
 
-    def set_details(self, text):
+    def set_details(self, text, title=False):
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
         self.details.insert("1.0", text)
+        if title:
+            self.details.tag_add("record_title", "1.0", "1.end")
         self.details.configure(state="disabled")
 
     def selection(self):
@@ -585,7 +620,7 @@ class App:
             detail += "\n\n" + r["excerpt"]
         if r["terms"]:
             detail += "\n\nMatched terms: " + ", ".join(r["terms"])
-        self.set_details(detail + report)
+        self.set_details(detail + report, title=True)
 
     def open_link(self, field):
         r = self.selection()
