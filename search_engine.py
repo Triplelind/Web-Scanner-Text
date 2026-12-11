@@ -44,6 +44,7 @@ IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\Z")
 YEAR = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
 LIMIT = 10
 MAX_OCR = 2_000_000
+MAX_EXCERPT = 650
 MAX_SCANS = 5
 MAX_ARCHIVE_PAGES = 100
 AGENT = "WebScannerText/1.0 (https://github.com/Triplelind/Web-Scanner-Text)"
@@ -113,7 +114,10 @@ def excerpt(text, query, terms=()):
         if target and word == target[0] and words[i:i + len(target)] == target:
             start = matches[i][0]
             end = matches[i + len(target) - 1][1]
-            return text[max(0, start - 65):end + 100].strip(), True
+            if end - start > MAX_EXCERPT:
+                continue
+            left = max(0, start - 65, end - MAX_EXCERPT)
+            return text[left:min(end + 100, left + MAX_EXCERPT)].strip(), True
     if terms:
         wanted = set(terms)
         positions = [i for i, word in enumerate(words) if word in wanted]
@@ -198,7 +202,7 @@ def row(source, id_, title, url, kind="catalog", author="", year=None, snippet="
                if value is not None}
     matches = sorted(set(terms) & set(tokens(f"{title} {author} {snippet} {' '.join(credits.values())}")))
     return dict(id=f"{source}:{id_}", source=source, title=html.unescape(str(title or "Untitled"))[:500],
-                url=url, kind=kind, author=author[:300], year=year, excerpt=snippet[:650],
+                url=url, kind=kind, author=author[:300], year=year, excerpt=snippet[:MAX_EXCERPT],
                 terms=matches, evidence_url=evidence_url, downloads=downloads,
                 **{key: value[:300] for key, value in credits.items()})
 
@@ -282,12 +286,23 @@ def archive_candidates(query, mode, terms, hint, lo, hi, order="evidence", journ
 
 def public_ocr(id_):
     metadata = get_json(f"https://archive.org/metadata/{quote(id_, safe='')}")
-    info = metadata.get("metadata", {})
-    if str(info.get("access-restricted-item", "")).lower() in {"true", "1", "yes"} or info.get("lending___is_lendable") == "true":
+    if not isinstance(metadata, dict):
         return "", ""
-    for file in metadata.get("files", []):
+    info = metadata.get("metadata", {})
+    if not isinstance(info, dict) or any(
+        str(info.get(key, "")).lower() in {"true", "1", "yes"}
+        for key in ("access-restricted-item", "lending___is_lendable")
+    ):
+        return "", ""
+    files = metadata.get("files")
+    if not isinstance(files, list):
+        return "", ""
+    for file in files:
+        if not isinstance(file, dict):
+            continue
         name = file.get("name", "")
-        if (file.get("format") == "DjVuTXT" and name.endswith("_djvu.txt") and IDENTIFIER.fullmatch(name)
+        if (file.get("format") == "DjVuTXT" and isinstance(name, str)
+                and name.endswith("_djvu.txt") and IDENTIFIER.fullmatch(name)
                 and str(file.get("private", "")).lower() not in {"true", "1", "yes"}
                 and str(file.get("size", "")).isdigit() and 0 < int(file["size"]) <= MAX_OCR):
             url = f"https://archive.org/download/{quote(id_, safe='')}/{quote(name, safe='')}"
@@ -799,7 +814,9 @@ def continue_archive(continuation, explore=False):
         total_pages = min((total + size - 1) // size, MAX_ARCHIVE_PAGES)
         available = [page for page in range(1, total_pages + 1) if page not in visited]
         if not available:
-            raise ValueError("No unchecked Archive batches remain. Start a new search to explore again.")
+            return dict(results=[], sources=[dict(id="archive", status="ok", count=0,
+                        note="No unchecked Archive batches remain. Start a new search to explore again.")],
+                        order=params["order"], continuation=None)
         params["page"] = random.choice(available)
     rows, note, next_page = archive(**params)
     visited.add(params["page"])

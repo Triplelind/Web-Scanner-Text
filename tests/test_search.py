@@ -46,6 +46,22 @@ class SearchTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 engine.validate(self.payload(**change))
 
+    def test_exact_result_preserves_the_complete_phrase_at_the_excerpt_limit(self):
+        match = "fire" + "." * 640 + "London"
+        candidates = ([{"identifier": "visible"}], 1)
+        with patch.object(engine, "archive_candidates", return_value=candidates):
+            with patch.object(engine, "public_ocr", return_value=("context " * 20 + match, "")):
+                data = engine.search(self.payload(query="fire London", sources=["archive"]))
+        self.assertEqual(data["results"][0]["kind"], "exact")
+        self.assertEqual(data["results"][0]["excerpt"], match)
+
+    def test_an_oversized_ocr_match_does_not_hide_a_later_readable_match(self):
+        oversized = "fire" + "." * 700 + "London"
+        self.assertEqual(engine.excerpt(oversized, "fire London"), ("", False))
+        snippet, exact = engine.excerpt(oversized + ". Then fire, London.", "fire London")
+        self.assertTrue(exact)
+        self.assertIn("fire, London", snippet)
+
     def test_wikisource_uses_excerpt_not_title_and_filters_known_year(self):
         records = {"query": {"search": [
             {"title": "Chronicle (1667)", "pageid": 1, "snippet": "Here was <span>a fire</span> in London."},
@@ -60,6 +76,8 @@ class SearchTests(unittest.TestCase):
 
     def test_archive_never_fetches_private_or_overlimit_ocr(self):
         metadata = {"metadata": {}, "files": [
+            None,
+            {"name": None, "format": "DjVuTXT", "size": "100"},
             {"name": "private_djvu.txt", "format": "DjVuTXT", "size": "350", "private": "true"},
             {"name": "large_djvu.txt", "format": "DjVuTXT", "size": str(engine.MAX_OCR + 1)},
             {"name": "public_djvu.txt", "format": "DjVuTXT", "size": "100"},
@@ -69,6 +87,15 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(body, "Text")
         self.assertEqual(url, "https://archive.org/download/book/public_djvu.txt")
         read.assert_called_once_with(url, engine.MAX_OCR, timeout=8)
+
+    def test_archive_skips_ambiguous_or_lendable_ocr_metadata(self):
+        files = [{"name": "public_djvu.txt", "format": "DjVuTXT", "size": "100"}]
+        for info in (None, {"lending___is_lendable": True}, {"access-restricted-item": "yes"}):
+            with self.subTest(info=info), patch.object(engine, "get_json", return_value={
+                "metadata": info, "files": files,
+            }), patch.object(engine, "read") as read:
+                self.assertEqual(engine.public_ocr("book"), ("", ""))
+                read.assert_not_called()
 
     def test_archive_withholds_unverified_results_from_exact_search(self):
         items = [{"identifier": "archive-a", "title": "Record"},
@@ -228,6 +255,18 @@ class SearchTests(unittest.TestCase):
                 with patch.object(engine.random, "choice", side_effect=lambda choices: choices[-1]) as choose:
                     engine.continue_archive(legacy, explore=True)
         self.assertEqual(choose.call_args.args[0], [3, 4])
+
+    def test_random_archive_exhaustion_clears_continuation(self):
+        continuation = dict(query="fire London", mode="exact", terms=["fire", "london"],
+                            hint="", lo=None, hi=1899, order="evidence", journals_only=False,
+                            page=3, translated=False, visited=[1, 2])
+        with patch.object(engine, "archive_candidates", return_value=([], 10)):
+            with patch.object(engine, "archive") as scan:
+                result = engine.continue_archive(continuation, explore=True)
+        scan.assert_not_called()
+        self.assertIsNone(result["continuation"])
+        self.assertEqual(result["results"], [])
+        self.assertIn("No unchecked", result["sources"][0]["note"])
 
     def test_random_archive_scan_still_requires_verified_exact_text(self):
         def candidates(*args):
