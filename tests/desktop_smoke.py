@@ -30,11 +30,18 @@ def run():
         root.deiconify()
         root.geometry("965x815")
         root.update()
-        finder.search_canvas.yview_moveto(1)
-        root.update()
         button = finder.search_button
         assert button.winfo_ismapped()
         assert button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+        assert button.winfo_rooty() >= finder.search_canvas.winfo_rooty() + finder.search_canvas.winfo_height()
+        finder.text.insert("1.0", "some phrase")
+        finder.text.focus_force()
+        root.update()
+        with patch.object(finder, "start") as start:
+            finder.text.event_generate("<Control-Return>")
+            start.assert_called_once()
+        assert finder.text.get("1.0", "end-1c") == "some phrase"
+        finder.text.delete("1.0", "end")
         root.withdraw()
         finder.mode.set("topic")
         finder.update_mode()
@@ -98,6 +105,12 @@ def run():
         finder.table.selection_set("0")
         root.update()
         assert "a fire in London" in finder.details.get("1.0", "end")
+        finder.saved_path.write_text("damaged JSON", encoding="utf-8")
+        with patch.object(app.messagebox, "showerror") as error:
+            finder.toggle_save()
+            error.assert_called_once()
+        assert finder.saved_path.read_text(encoding="utf-8") == "damaged JSON"
+        finder.saved_path.unlink()
         finder.toggle_save()
         assert finder.read_saved() == [result]
         with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "results.csv")):
@@ -122,6 +135,15 @@ def run():
         finder.table.selection_set("0")
         finder.toggle_save()
         assert finder.read_saved() == []
+        finder.results = [row("nationalarchives", "diary", "Religious diary", "https://example.org/2",
+                              snippet="Dates: 1793–1819")]
+        finder.show_saved.set(False)
+        finder.render()
+        finder.table.selection_set("0")
+        with patch.object(finder, "start") as search_related:
+            finder.related()
+            search_related.assert_called_once()
+        assert finder.text.get("1.0", "end-1c") == "Religious diary"
         app.api_keys.save_keys(finder.keys_path, {"europeana": "saved-key"})
         finder.close()
 
@@ -132,6 +154,14 @@ def run():
         reopened.update_mode()
         assert reopened.choices["europeana"].get()
         assert not reopened.checks["europeana"].instate(["disabled"])
+        reopened.keys_path.write_text("damaged JSON", encoding="utf-8")
+        with patch.object(app.messagebox, "showerror") as error:
+            reopened.open_api_keys()
+            error.assert_called_once()
+        reopened.keys_path.write_text("{}", encoding="utf-8")
+        reopened.open_api_keys()
+        assert reopened.key_window.winfo_exists()
+        assert reopened.checks["europeana"].instate(["disabled"])
         reopened.close()
 
         root = tk.Tk()

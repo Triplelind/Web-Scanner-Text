@@ -88,6 +88,7 @@ class ApiKeysWindow(tk.Toplevel):
             messagebox.showerror("Could not save keys", str(exc), parent=self)
             return
         self.app.update_api_keys(saved)
+        self.app.status.set("API keys saved.")
         self.destroy()
 
 
@@ -97,12 +98,11 @@ class App:
         self.saved_path = data_dir / "research_list.json"
         self.keys_path = data_dir / "api_keys.json"
         self.api_keys = {}
-        self.key_error = None
         self.key_window = None
         try:
             self.api_keys = api_keys.load_keys(self.keys_path)
-        except (OSError, ValueError) as exc:
-            self.key_error = str(exc)
+        except (OSError, ValueError):
+            pass
         root.title("Book & Archive Finder")
         root.geometry("1230x880")
         root.minsize(965, 815)
@@ -182,8 +182,16 @@ class App:
         body.add(search_panel, weight=0)
         body.add(right, weight=1)
         self.search_panel = search_panel
-        self.search_canvas = tk.Canvas(search_panel, width=320, bg=PANEL, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(search_panel, orient="vertical", command=self.search_canvas.yview)
+        scroll_area = ttk.Frame(search_panel, style="Panel.TFrame")
+        scroll_area.pack(fill="both", expand=True)
+        search_actions = ttk.Frame(search_panel, style="Panel.TFrame", padding=(13, 4, 13, 10))
+        search_actions.pack(side="bottom", fill="x")
+        ttk.Button(search_actions, text="API keys…", command=self.open_api_keys).pack(side="right", padx=(6, 0))
+        self.search_button = ttk.Button(search_actions, text="Search collections", style="Primary.TButton",
+                                        command=self.start)
+        self.search_button.pack(side="left", fill="x", expand=True)
+        self.search_canvas = tk.Canvas(scroll_area, width=320, bg=PANEL, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(scroll_area, orient="vertical", command=self.search_canvas.yview)
         scrollbar.pack(side="right", fill="y")
         self.search_canvas.pack(side="left", fill="both", expand=True)
         self.search_canvas.configure(yscrollcommand=scrollbar.set)
@@ -200,7 +208,7 @@ class App:
         self.instructions.pack(anchor="w", pady=(2, 5))
         self.text = self.textbox(left, 4, 29)
         self.text.pack(fill="x")
-        self.text.bind("<Control-Return>", lambda _: self.start())
+        self.text.bind("<Control-Return>", self.search_shortcut)
         ttk.Button(left, text="Load example", command=self.load_example).pack(anchor="w", pady=4)
         self.label(left, "Title or topic hint (optional)")
         self.hint_entry = ttk.Entry(left, textvariable=self.hint)
@@ -226,11 +234,8 @@ class App:
         for key, (label, _) in engine.SOURCES.items():
             self.checks[key] = ttk.Checkbutton(left, text=label, variable=self.choices[key])
             self.checks[key].pack(anchor="w")
-        ttk.Button(left, text="API keys…", command=self.open_api_keys).pack(anchor="w", pady=(4, 0))
         ttk.Checkbutton(left, text="Archive journals only",
                         variable=self.journals_only).pack(anchor="w")
-        self.search_button = ttk.Button(left, text="Search collections", style="Primary.TButton", command=self.start)
-        self.search_button.pack(fill="x", pady=(6, 2))
 
         self.label(right, "02 / EVIDENCE", "Section.TLabel")
         ttk.Label(right, textvariable=self.summary, style="Title.TLabel").pack(anchor="w", pady=(4, 6))
@@ -310,12 +315,15 @@ class App:
         return isinstance(value, str) and bool(value.strip())
 
     def open_api_keys(self):
-        if self.key_error:
-            messagebox.showerror("Could not read API keys", f"{self.key_error}\nFile: {self.keys_path}", parent=self.root)
-            return
         if self.key_window is not None and self.key_window.winfo_exists():
             self.key_window.lift()
             return
+        try:
+            saved = api_keys.load_keys(self.keys_path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Could not read API keys", f"{exc}\nFile: {self.keys_path}", parent=self.root)
+            return
+        self.update_api_keys(saved)
         self.key_window = ApiKeysWindow(self)
 
     def update_api_keys(self, saved):
@@ -326,7 +334,6 @@ class App:
             if available != previous[source]:
                 self.choices[source].set(available)
         self.update_mode()
-        self.status.set("API keys saved.")
 
     def load_example(self):
         self.text.delete("1.0", "end")
@@ -334,6 +341,10 @@ class App:
         self.hint.set("A Tale of Two Cities" if self.mode.get() == "exact" else "")
         if self.mode.get() == "exact":
             self.choices["wikisource"].set(True)
+
+    def search_shortcut(self, _event):
+        self.start()
+        return "break"
 
     def start(self):
         if self.busy:
@@ -487,7 +498,7 @@ class App:
 
     def related(self):
         r = self.selection()
-        if not r:
+        if not r or self.busy:
             return
         self.mode.set("related")
         if r.get("language") in engine.LANGUAGES:
@@ -495,16 +506,26 @@ class App:
             self.translate.set(False)
         self.update_mode()
         self.text.delete("1.0", "end")
-        self.text.insert("1.0", r["excerpt"] or f"{r['title']} {r['author']}")
+        description = f"{r['title']} {r['author']}".strip()
+        if r["kind"] != "catalog" and r["excerpt"]:
+            description = r["excerpt"]
+        self.text.insert("1.0", description)
         self.hint.set("")
         self.start()
 
-    def read_saved(self):
+    def read_saved_file(self):
         try:
             data = json.loads(self.saved_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return []
         if not isinstance(data, list):
+            raise ValueError("The saved records file must contain a list.")
+        return data
+
+    def read_saved(self):
+        try:
+            data = self.read_saved_file()
+        except (OSError, ValueError):
             return []
         strings = ("id", "title", "source", "kind", "author", "excerpt", "url")
         return [r for r in data if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in strings)
@@ -515,8 +536,13 @@ class App:
         r = self.selection()
         if not r:
             return
-        updated = [old for old in self.saved if old["id"] != r["id"]]
-        removing = len(updated) != len(self.saved)
+        try:
+            stored = self.read_saved_file()
+        except (OSError, ValueError):
+            messagebox.showerror("Save failed", f"Could not read saved records. No changes were made.\nFile: {self.saved_path}")
+            return
+        updated = [old for old in stored if not isinstance(old, dict) or old.get("id") != r["id"]]
+        removing = len(updated) != len(stored)
         if not removing:
             updated.append(r)
         tmp = self.saved_path.with_suffix(".tmp")
@@ -527,7 +553,7 @@ class App:
         except OSError as exc:
             messagebox.showerror("Save failed", str(exc))
             return
-        self.saved = updated
+        self.saved = self.read_saved()
         self.status.set("Removed from saved list." if removing else "Added to saved list.")
         if self.show_saved.get():
             self.render()

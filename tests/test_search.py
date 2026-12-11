@@ -1,4 +1,5 @@
 import io
+from http.client import IncompleteRead
 from urllib.error import HTTPError
 import unittest
 import xml.etree.ElementTree as ET
@@ -16,6 +17,14 @@ class SearchTests(unittest.TestCase):
         self.assertTrue(match)
         self.assertIn("a fire in London", sample)
         self.assertEqual(engine.excerpt("A fire broke out in London.", "a fire in London"), ("", False))
+
+    def test_exact_match_handles_combining_marks_without_splitting_words(self):
+        text = "Le cafe\u0301 parisien"
+        self.assertEqual(engine.excerpt(text, "le café parisien"), (text, True))
+        self.assertEqual(engine.excerpt(text, "le cafe parisien"), ("", False))
+        arabic = "هذا كِتاب جديد"
+        self.assertEqual(engine.excerpt(arabic, arabic), (arabic, True))
+        self.assertEqual(engine.excerpt(arabic, "تاب جديد"), ("", False))
 
     def test_exact_cannot_search_catalogs_and_rejects_reversed_years(self):
         for change in ({"sources": ["cleveland"]}, {"from_year": 1900, "to_year": 1700},
@@ -106,6 +115,17 @@ class SearchTests(unittest.TestCase):
             with patch.object(engine.time, "sleep"):
                 self.assertEqual(engine.read("https://example.org", 10), b"ok")
         self.assertEqual(open_url.call_count, 2)
+
+    def test_interrupted_response_preserves_other_collections(self):
+        record = engine.row("wellcome", "diary", "Diary", "https://example.org")
+        with patch.dict(engine.PROVIDERS, wellcome=lambda *args: ([record], "")):
+            with patch.object(engine, "urlopen", side_effect=IncompleteRead(b"partial")) as request:
+                with patch.object(engine.time, "sleep"):
+                    data = engine.search(self.payload(query="diary", mode="topic",
+                                                      sources=["archive", "wellcome"]))
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual([source["status"] for source in data["sources"]], ["unavailable", "ok"])
+        self.assertEqual(data["results"], [record])
 
     def test_archive_pagination_preserves_original_query_and_details(self):
         one = engine.row("archive", "a", "First result", "https://archive.org/details/a", "exact")

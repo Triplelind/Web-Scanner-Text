@@ -8,6 +8,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
+from http.client import HTTPException
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -44,13 +45,32 @@ MAX_ARCHIVE_PAGES = 100
 AGENT = "WebScannerText/1.0 (https://github.com/Triplelind/Web-Scanner-Text)"
 
 
+def word_spans(value):
+    """Yield word offsets, keeping combining marks attached to their letters."""
+    end = 0
+    for match in WORD.finditer(value):
+        start = match.start()
+        if start < end:
+            continue
+        end = match.end()
+        while end < len(value) and unicodedata.category(value[end]).startswith("M"):
+            end += 1
+            following = WORD.match(value, end)
+            if following:
+                end = following.end()
+        yield start, end
+
+
 def tokens(value):
-    return WORD.findall(unicodedata.normalize("NFKC", value).casefold())
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return [value[start:end] for start, end in word_spans(value)]
 
 
 def keywords(value):
     weighted = {}
-    for original in WORD.findall(value):
+    value = unicodedata.normalize("NFC", value)
+    for start, end in word_spans(value):
+        original = value[start:end]
         parts = tokens(original)
         if not parts:
             continue
@@ -82,13 +102,13 @@ def excerpt(text, query, terms=()):
     # hyphenation as one word and normalize punctuation/spacing for matching.
     text = re.sub(r"(?<=\w)[-\u00ad][ \t]*\r?\n[ \t]*(?=\w)", "", text)
     text = re.sub(r"\s+", " ", text).strip()
-    matches = list(WORD.finditer(text))
-    words = [unicodedata.normalize("NFKC", m[0]).casefold() for m in matches]
+    matches = list(word_spans(text))
+    words = [unicodedata.normalize("NFKC", text[start:end]).casefold() for start, end in matches]
     target = tokens(query)
     for i, word in enumerate(words):
         if target and word == target[0] and words[i:i + len(target)] == target:
-            start = matches[i].start()
-            end = matches[i + len(target) - 1].end()
+            start = matches[i][0]
+            end = matches[i + len(target) - 1][1]
             return text[max(0, start - 65):end + 100].strip(), True
     if terms:
         wanted = set(terms)
@@ -98,8 +118,8 @@ def excerpt(text, query, terms=()):
             i = max(positions, key=lambda n: len(set(words[max(0, n - 12):n + 25]) & wanted))
             window = words[max(0, i - 12):i + 25]
             if len(set(window) & wanted) >= min(2, len(wanted)):
-                start = matches[max(0, i - 12)].start()
-                end = matches[min(len(matches) - 1, i + 24)].end()
+                start = matches[max(0, i - 12)][0]
+                end = matches[min(len(matches) - 1, i + 24)][1]
                 snippet = text[start:end][:480]
                 if len(set(tokens(snippet)) & wanted) >= min(2, len(wanted)):
                     return snippet, False
@@ -122,6 +142,9 @@ def read(url, cap, timeout=5):
         except (URLError, TimeoutError, ConnectionError):
             if attempt:
                 raise
+        except HTTPException as exc:
+            if attempt:
+                raise OSError("The collection response was interrupted.") from exc
         time.sleep(0.35)
 
 
@@ -151,8 +174,17 @@ def in_years(year, lo, hi):
 
 def wikisource(query, mode, terms, hint, lo, hi, language="en"):
     if mode == "exact":
-        words = re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", query)
-        search = '"' + " ".join(words) + '"'
+        query = unicodedata.normalize("NFC", query)
+        parts = []
+        previous_end = 0
+        for start, end in word_spans(query):
+            separator = query[previous_end:start]
+            if parts and separator in {"'", "’", "-"}:
+                parts[-1] += separator + query[start:end]
+            else:
+                parts.append(query[start:end])
+            previous_end = end
+        search = '"' + " ".join(parts) + '"'
     elif mode == "related":
         search = " ".join(terms[:3])
     else:
@@ -513,7 +545,9 @@ def validate(payload):
         raise ValueError("Choose a search mode and enter text.")
     query, hint = query.strip(), hint.strip()
     words = tokens(query)
-    if len(query) > 2500 or len(hint) > 150 or not words:
+    if not words:
+        raise ValueError("Enter search text that includes a word or number.")
+    if len(query) > 2500 or len(hint) > 150:
         raise ValueError("Enter up to 2,500 characters of search text and up to 150 for the title hint.")
     if mode == "exact" and (not 2 <= len(words) <= 24 or len(query) > 200):
         raise ValueError("For an exact search, enter a phrase of 2–24 words and at most 200 characters.")
@@ -607,7 +641,12 @@ def search(payload, api_keys=None):
                 reports[source] = dict(status="ok", count=len(rows), note=note)
             except HTTPError as exc:
                 exc.close()
-                note = "Check the API key in settings." if source in KEY_INFO and exc.code in (401, 403) else "Collection did not return a usable response. Try again later."
+                if source in KEY_INFO and exc.code in (401, 403):
+                    note = "Check the API key in settings."
+                elif exc.code == 429:
+                    note = "Collection request limit reached. Try again later."
+                else:
+                    note = "Collection did not return a usable response. Try again later."
                 reports[source] = dict(status="unavailable", count=0, note=note)
             except (OSError, ValueError, KeyError, TypeError, ET.ParseError):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
