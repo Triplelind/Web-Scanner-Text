@@ -426,6 +426,8 @@ class App:
             cell.pack(side="left", fill="x", expand=True, padx=(0, 5))
             self.label(cell, label)
             ttk.Entry(cell, textvariable=variable, width=8).pack(fill="x", pady=2)
+        ttk.Label(left, text="Filters record dates, which can differ from dates mentioned in the text.",
+                  style="Muted.TLabel", wraplength=282).pack(anchor="w", pady=(0, 5))
         self.label(left, "Search language")
         languages = ttk.Combobox(left, state="readonly", textvariable=self.language,
                                  values=list(engine.LANGUAGES.values()), width=16)
@@ -480,7 +482,7 @@ class App:
         self.table.bind("<Double-1>", lambda _: self.open_link("url"))
         self.label(right, "MATCH DETAILS", "Section.TLabel")
         details_frame = ttk.Frame(right, style="Panel.TFrame")
-        details_frame.pack(fill="x", pady=3)
+        details_frame.pack(fill="both", expand=True, pady=3)
         self.details = self.textbox(details_frame, 6, 1, "disabled")
         self.details.configure(font=("TkDefaultFont", 11), spacing1=2)
         self.details.tag_configure("record_title", font=("TkDefaultFont", 12, "bold"), spacing3=4)
@@ -801,6 +803,13 @@ class App:
             detail += "\nRelated excerpt: search terms overlap, but the context may differ."
         elif r["kind"] == "catalog":
             detail += "\nThis is a catalog lead. Its document text was not confirmed."
+        if r["excerpt"]:
+            detail += "\n"
+            phrase = r.get("matched_phrase", "")
+            phrase = phrase if isinstance(phrase, str) else ""
+            matches = highlight_spans(r["excerpt"], r["terms"], phrase)
+            highlights.extend((len(detail) + start, len(detail) + end) for start, end in matches)
+            detail += r["excerpt"]
         credits = engine.record_credits(r)
         if credits["author"]:
             detail += f"\nAuthor: {credits['author']}"
@@ -809,13 +818,6 @@ class App:
                 detail += f"\n{label}: {credits[field]}"
         if r.get("downloads") is not None:
             detail += f"\n{r['downloads']} Internet Archive downloads (not a reader count)"
-        if r["excerpt"]:
-            detail += "\n\n"
-            phrase = r.get("matched_phrase", "")
-            phrase = phrase if isinstance(phrase, str) else ""
-            matches = highlight_spans(r["excerpt"], r["terms"], phrase)
-            highlights.extend((len(detail) + start, len(detail) + end) for start, end in matches)
-            detail += r["excerpt"]
         if r["terms"]:
             detail += "\n\nMatched terms: " + ", ".join(r["terms"])
         self.set_details(detail + report, title=True, highlights=highlights)

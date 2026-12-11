@@ -22,7 +22,13 @@ Enter a phrase or topic in English, search public library, archive, and museum c
 
 A catalog lead is not proof that a document contains the searched words. Availability, translation, and OCR limit coverage; a missing result does not prove a text is absent. The tool cannot determine whether a work is unread or answer a historical question by itself.
 
-[See two illustrated research trails](docs/research-examples.md): Leonardo and the blue sky, and Newton on bending light.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:43dfa8eb5e21ffa71b9608b1ec756464e5619d269bc8ffedf73a7b9df5ee1bf3 -->
+
+[See research trails](docs/research-examples.md): Leonardo and the blue sky, Newton on bending light, and a 2026 eclipse linked to a historical test of relativity.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

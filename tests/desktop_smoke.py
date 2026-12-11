@@ -45,6 +45,12 @@ def run():
         root.deiconify()
         root.geometry("965x815")
         root.update()
+        compact_details_height = finder.details.winfo_height()
+        root.geometry("965x915")
+        root.update()
+        assert finder.details.winfo_height() > compact_details_height
+        root.geometry("965x815")
+        root.update()
         button = finder.search_button
         assert button.winfo_ismapped()
         assert button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height()
