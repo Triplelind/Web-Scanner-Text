@@ -103,7 +103,19 @@ The title uses Sans Forgetica when it is installed; otherwise it uses the system
 
 ### API keys
 
-Open **API keys** in the search panel. Use **Get key** beside Smithsonian or Europeana to open the provider's registration page, then paste the key and select **Save keys**. The collection is selected once its key is saved. Blank fields disable that collection; clearing a field removes its key. Smithsonian and Europeana return catalog leads in collection and related searches.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:655ed7ef291ad12eb2d043a6eb68e0dcc2ea142e0dd2c5d1743c1657f47f0571 -->
+
+Open **API keys** in the search panel. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7ba1854072bd749efa030aace102d496b115cc9dc9c697e9b03aa1ff033917c5 -->
+
+For Smithsonian or Europeana, choose **Get key** to open its key page. Europeana asks you to sign in to a free account.
+
+<!-- /coderabbit-ai-generated:v1 --> Copy the key, use **Paste** beside that provider, then choose **Save keys**. You can also paste directly into the field. **Check** optionally sends the entered key to that provider to see whether it is accepted now; checking does not save it. The collection is selected once its key is saved. Blank fields disable that collection; clearing a field and saving removes its key. Smithsonian and Europeana return catalog leads in collection and related searches.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Keys are stored unencrypted in `~/BookEventFinder/api_keys.json` on your computer, alongside keys from older versions. The application preserves the older keys when saving. On Unix, the updated key file is created with permissions for the current user only. A provider may reject an invalid key or rate-limit requests; check the collection report after a search.
 
@@ -158,7 +170,15 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 - [UK National Archives Discovery](https://discovery.nationalarchives.gov.uk/): catalog descriptions from UK archives, with links to the holding institution's records.
 - [Smithsonian Open Access](https://www.si.edu/openaccess) and [Europeana](https://apis.europeana.eu/): museum, library and archive catalog leads. These two sources require their own free API keys.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:46da254c0a5b4a47b26f53850c20d74dbab9c945292a31ebed2080ead603c329 -->
+
+- [Library of Congress Books](https://www.loc.gov/books/) and [Manuscripts](https://www.loc.gov/manuscripts/): key-free catalog leads, including historical diaries and archival collections. Select these collections in the search panel; they start unchecked because responses can be slower. Each reviews the first 50 matches and excludes undated or ambiguous records when a year filter is active.
+- [Europe PMC](https://europepmc.org/): key-free biomedical literature catalog, including historical articles. The first 50 matches are reviewed; its record links may lead to full text or to a publisher. Results are catalog leads, not verified text matches.
 - [MyMemory](https://mymemory.translated.net/doc/spec.php): optional translation, subject to provider quotas and availability.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

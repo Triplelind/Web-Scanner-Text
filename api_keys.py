@@ -7,7 +7,7 @@ from pathlib import Path
 
 KEY_INFO = {
     "smithsonian": ("Smithsonian", "https://api.data.gov/signup/"),
-    "europeana": ("Europeana", "https://apis.europeana.eu/en/getting-started/registration"),
+    "europeana": ("Europeana", "https://api.europeana.eu/en"),
 }
 DEFAULT_PATH = Path.home() / "BookEventFinder" / "api_keys.json"
 

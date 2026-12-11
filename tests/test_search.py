@@ -266,6 +266,55 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(found["results"][0]["contributors"], "John Rutty")
         self.assertIn("first 2 of 2", found["sources"][0]["note"])
 
+    def test_library_of_congress_manuscript_leads_respect_years_and_safe_links(self):
+        data = {"pagination": {"total": 3}, "results": [
+            {"id": "http://www.loc.gov/item/mamcol.021/", "title": "Religious diary",
+             "dates": ["1882"], "contributor": ["Horatio Spafford"], "description": ["A <b>diary</b>."]},
+            {"id": "https://www.loc.gov/item/ambiguous/", "title": "Long range", "dates": ["1800", "1901"]},
+            {"id": "https://example.org/item/unsafe/", "title": "Other site", "dates": ["1882"]},
+        ]}
+        with patch.object(engine, "get_json", return_value=data) as request:
+            result = engine.search(self.payload(query="religious diary", mode="topic",
+                                                sources=["locmanuscripts"], to_year=1899))
+        self.assertEqual(request.call_args.args[0], "https://www.loc.gov/manuscripts/")
+        self.assertEqual(request.call_args.kwargs["timeout"], 12)
+        self.assertEqual(len(result["results"]), 1)
+        record = result["results"][0]
+        self.assertEqual((record["kind"], record["year"]), ("catalog", 1882))
+        self.assertEqual(record["url"], "https://www.loc.gov/item/mamcol.021/")
+        self.assertEqual(record["contributors"], "Horatio Spafford")
+        self.assertEqual(record["excerpt"], "A diary.")
+
+    def test_europe_pmc_historical_article_is_a_catalog_lead(self):
+        data = {"hitCount": 2, "resultList": {"result": [
+            {"id": "33701129", "source": "MED", "title": "Influence of Sunlight upon the Human Body",
+             "firstPublicationDate": "1899-06-01", "authorString": "A Researcher"},
+            {"id": "123", "source": "MED", "title": "Later work", "pubYear": "1901"},
+        ]}}
+        with patch.object(engine, "get_json", return_value=data) as request:
+            result = engine.search(self.payload(query="sunlight", mode="topic", sources=["europepmc"],
+                                                from_year=1800, to_year=1899))
+        self.assertIn("FIRST_PDATE:[1800-01-01 TO 1899-12-31]", request.call_args.args[1]["query"])
+        self.assertEqual(len(result["results"]), 1)
+        record = result["results"][0]
+        self.assertEqual((record["kind"], record["year"], record["author"]), ("catalog", 1899, "A Researcher"))
+        self.assertEqual(record["url"], "https://europepmc.org/article/MED/33701129")
+        with self.assertRaises(ValueError):
+            engine.validate(self.payload(sources=["europepmc"]))
+
+    def test_key_checks_use_only_the_intended_provider(self):
+        for source, response, domain, field in (
+            ("smithsonian", {"status": 200, "response": {}}, "https://api.si.edu/", "api_key"),
+            ("europeana", {"success": True}, "https://api.europeana.eu/", "wskey"),
+        ):
+            with self.subTest(source=source), patch.object(engine, "get_json", return_value=response) as request:
+                self.assertIsNone(engine.check_api_key(source, "private-test-key"))
+                self.assertTrue(request.call_args.args[0].startswith(domain))
+                self.assertEqual(request.call_args.args[1][field], "private-test-key")
+        with patch.object(engine, "get_json", return_value={"success": False}):
+            with self.assertRaises(ValueError):
+                engine.check_api_key("europeana", "private-test-key")
+
     def test_wellcome_keeps_ambiguous_dates_only_without_year_bounds(self):
         period = [{"dates": [{"label": "1750-1760"}]}]
         record = {"id": "abc12345", "title": "Diary", "production": period}

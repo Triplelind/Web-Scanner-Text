@@ -34,6 +34,7 @@ def run():
                     "continuation": {"page": 2}}
 
         finder = app.App(root, data_dir=data_dir, run_search=search)
+        assert not finder.choices["loc"].get() and not finder.choices["locmanuscripts"].get()
         with patch.object(app.tkfont, "families", return_value=("Sans Forgetica",)):
             finder.style()
             assert root.tk.splitlist(app.ttk.Style(root).lookup("Header.TLabel", "font"))[0] == "Sans Forgetica"
@@ -114,7 +115,7 @@ def run():
             open_link.assert_called_once_with("https://api.data.gov/signup/")
         with patch.object(app.webbrowser, "open") as open_link:
             dialog.get_key_buttons["europeana"].invoke()
-            open_link.assert_called_once_with("https://apis.europeana.eu/en/getting-started/registration")
+            open_link.assert_called_once_with("https://api.europeana.eu/en")
         dialog.vars["smithsonian"].set("  test-key  ")
         dialog.save()
         assert finder.has_api_key("smithsonian") and finder.choices["smithsonian"].get()

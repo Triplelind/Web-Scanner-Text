@@ -27,6 +27,9 @@ SOURCES = {
     "smithsonian": ("Smithsonian", "Museum and library catalog"),
     "europeana": ("Europeana", "European heritage catalog"),
     "cleveland": ("Cleveland Museum of Art", "Museum catalog"),
+    "loc": ("Library of Congress Books", "Library catalog"),
+    "locmanuscripts": ("Library of Congress Manuscripts", "Manuscript catalog"),
+    "europepmc": ("Europe PMC", "Biomedical literature catalog"),
 }
 LANGUAGES = {
     "en": "English", "fr": "French", "es": "Spanish", "de": "German",
@@ -159,8 +162,8 @@ def read(url, cap, timeout=5):
         time.sleep(0.35)
 
 
-def get_json(url, params=()):
-    return json.loads(read(url + ("?" + urlencode(params) if params else ""), 3_000_000))
+def get_json(url, params=(), *, timeout=5):
+    return json.loads(read(url + ("?" + urlencode(params) if params else ""), 3_000_000, timeout=timeout))
 
 
 CREDIT_LABELS = {
@@ -472,6 +475,86 @@ def catalog_query(query, mode, terms, hint):
     return hint or (query if mode == "topic" else " ".join(terms[:3]))
 
 
+def check_api_key(source, key):
+    """Check a key against its provider without exposing it in a result or error."""
+    if source == "smithsonian":
+        data = get_json("https://api.si.edu/openaccess/api/v1.0/search",
+                        {"q": "history", "rows": 1, "api_key": key})
+        if data.get("status") != 200 or not isinstance(data.get("response"), dict):
+            raise ValueError("Provider returned an unexpected response")
+    elif source == "europeana":
+        data = get_json("https://api.europeana.eu/record/v2/search.json",
+                        {"query": "history", "rows": 1, "wskey": key})
+        if data.get("success") is not True:
+            raise ValueError("Provider returned an unexpected response")
+    else:
+        raise ValueError("Unsupported provider")
+
+
+def loc_catalog(source, query, mode, terms, hint, lo, hi):
+    """Search Library of Congress catalog descriptions, not verified text."""
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    collection = "books" if source == "loc" else "manuscripts"
+    data = get_json(f"https://www.loc.gov/{collection}/", {"fo": "json", "q": " ".join(tokens(lookup)), "c": 50}, timeout=12)
+    results = []
+    for item in data["results"]:
+        record_id = item.get("id", "")
+        match = re.fullmatch(r"https?://(?:www\.)?loc\.gov/item/([A-Za-z0-9_.-]+)/?", record_id) if isinstance(record_id, str) else None
+        if not match:
+            continue
+        dates = item.get("dates") or [item.get("date", "")]
+        years = {int(year) for date in dates for year in YEAR.findall(str(date))}
+        year = next(iter(years)) if len(years) == 1 else None
+        if not in_years(year, lo, hi):
+            continue
+        names = item.get("contributor") or []
+        names = ", ".join(str(name) for name in names[:3]) if isinstance(names, list) else str(names)
+        descriptions = item.get("description") or []
+        description = plain(str(descriptions[0])) if isinstance(descriptions, list) and descriptions else ""
+        results.append(row(source, match[1], item.get("title"), f"https://www.loc.gov/item/{match[1]}/",
+                           contributors=names, year=year, snippet=description, terms=terms))
+    return results, f"Reviewed the first {len(data['results'])} of {data['pagination']['total']} {collection} catalog matches."
+
+
+def loc(query, mode, terms, hint, lo, hi):
+    return loc_catalog("loc", query, mode, terms, hint, lo, hi)
+
+
+def locmanuscripts(query, mode, terms, hint, lo, hi):
+    return loc_catalog("locmanuscripts", query, mode, terms, hint, lo, hi)
+
+
+def europepmc(query, mode, terms, hint, lo, hi):
+    """Search biomedical literature descriptions; full text is not verified."""
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    if hi is not None and hi < 1:
+        return [], "No dates in the selected range can be searched in this catalog."
+    search = " ".join(tokens(lookup))
+    if lo is not None or hi is not None:
+        search += f" FIRST_PDATE:[{max(1, lo or 1):04d}-01-01 TO {hi or 2100:04d}-12-31]"
+    data = get_json("https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                    {"query": search, "format": "json", "resultType": "lite", "pageSize": 50}, timeout=12)
+    results = []
+    items = data["resultList"]["result"]
+    for item in items:
+        source, article_id = item.get("source", ""), item.get("id", "")
+        if not isinstance(source, str) or not re.fullmatch(r"[A-Z]+", source):
+            continue
+        if not isinstance(article_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", article_id):
+            continue
+        year = extract_year(item.get("firstPublicationDate") or item.get("pubYear"))
+        if not in_years(year, lo, hi):
+            continue
+        results.append(row("europepmc", f"{source}:{article_id}", item.get("title"),
+                           f"https://europepmc.org/article/{source}/{article_id}",
+                           author=str(item.get("authorString") or ""), year=year, terms=terms))
+    return results, f"Reviewed the first {len(items)} of {data['hitCount']} literature catalog matches."
+
+
 def nationalarchives(query, mode, terms, hint, lo, hi):
     """Search Discovery catalog descriptions, including other UK archives."""
     lookup = catalog_query(query, mode, terms, hint)
@@ -576,7 +659,8 @@ def cleveland(query, mode, terms, hint, lo, hi):
 
 PROVIDERS = dict(wikisource=wikisource, archive=archive, delpher=delpher,
                  openlibrary=openlibrary, wellcome=wellcome, nationalarchives=nationalarchives,
-                 smithsonian=smithsonian, europeana=europeana, cleveland=cleveland)
+                 smithsonian=smithsonian, europeana=europeana, cleveland=cleveland,
+                 loc=loc, locmanuscripts=locmanuscripts, europepmc=europepmc)
 
 
 def validate(payload):

@@ -13,6 +13,7 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, font as tkfont, messagebox, ttk
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 import api_keys
@@ -137,34 +138,103 @@ class ApiKeysWindow(tk.Toplevel):
         self.vars = {}
         self.entries = []
         self.get_key_buttons = {}
+        self.paste_buttons = {}
+        self.check_buttons = {}
+        self.key_status = {}
+        self.revisions = {}
+        self.check_token = object()
         panel = ttk.Frame(self, padding=16)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Paste a key for each collection you want to use.", wraplength=520).grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
-        for index, (source, (label, url)) in enumerate(api_keys.KEY_INFO.items(), start=1):
-            ttk.Label(panel, text=label).grid(row=index, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(panel, text="1. Get a key   2. Paste it   3. Check it (optional)   4. Save keys", wraplength=680).grid(
+            row=0, column=0, columnspan=5, sticky="w", pady=(0, 10))
+        for index, (source, (label, _)) in enumerate(api_keys.KEY_INFO.items()):
+            line = 1 + index * 2
+            ttk.Label(panel, text=label).grid(row=line, column=0, sticky="w", padx=(0, 8), pady=4)
             current = app.api_keys.get(source, "")
             self.vars[source] = tk.StringVar(value=current if isinstance(current, str) else "")
+            self.revisions[source] = 0
+            self.key_status[source] = tk.StringVar(value="Saved locally; not checked" if self.vars[source].get().strip() else "No key added")
             entry = ttk.Entry(panel, textvariable=self.vars[source], width=40, show="*")
-            entry.grid(row=index, column=1, sticky="ew", pady=4)
+            entry.grid(row=line, column=1, sticky="ew", pady=4)
             self.entries.append(entry)
-            button = ttk.Button(panel, text="Get key", command=lambda link=url: webbrowser.open(link))
-            button.grid(row=index, column=2, padx=(8, 0))
+            paste = ttk.Button(panel, text="Paste", command=lambda s=source: self.paste_key(s))
+            paste.grid(row=line, column=2, padx=(8, 0))
+            self.paste_buttons[source] = paste
+            check = ttk.Button(panel, text="Check", command=lambda s=source: self.check_key(s))
+            check.grid(row=line, column=3, padx=(8, 0))
+            self.check_buttons[source] = check
+            button = ttk.Button(panel, text="Get key", command=lambda s=source: self.open_registration(s))
+            button.grid(row=line, column=4, padx=(8, 0))
             self.get_key_buttons[source] = button
+            ttk.Label(panel, textvariable=self.key_status[source]).grid(row=line + 1, column=1, columnspan=4, sticky="w")
+            self.vars[source].trace_add("write", lambda *_args, s=source: self.key_changed(s))
         panel.columnconfigure(1, weight=1)
         self.show_keys = tk.BooleanVar(value=False)
+        bottom = 1 + 2 * len(api_keys.KEY_INFO)
         ttk.Checkbutton(panel, text="Show keys", variable=self.show_keys, command=self.toggle_visibility).grid(
-            row=3, column=0, columnspan=3, sticky="w", pady=6)
+            row=bottom, column=0, columnspan=5, sticky="w", pady=6)
         self.feedback = tk.StringVar(value="Keys are saved on this computer. Clear a field to remove a key.")
-        ttk.Label(panel, textvariable=self.feedback, wraplength=520).grid(row=4, column=0, columnspan=3, sticky="w")
+        ttk.Label(panel, textvariable=self.feedback, wraplength=680).grid(row=bottom + 1, column=0, columnspan=5, sticky="w")
         buttons = ttk.Frame(panel)
-        buttons.grid(row=5, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        buttons.grid(row=bottom + 2, column=0, columnspan=5, sticky="e", pady=(10, 0))
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
         ttk.Button(buttons, text="Save keys", command=self.save).pack(side="right", padx=6)
 
     def toggle_visibility(self):
         for entry in self.entries:
             entry.configure(show="" if self.show_keys.get() else "*")
+
+    def open_registration(self, source):
+        label, url = api_keys.KEY_INFO[source]
+        try:
+            opened = webbrowser.open(url)
+        except (OSError, webbrowser.Error):
+            opened = False
+        self.feedback.set(f"Opened the {label} key page. Follow its instructions, then return here." if opened else
+                          f"Could not open the browser. Visit {url}")
+
+    def key_changed(self, source):
+        self.revisions[source] += 1
+        value = self.vars[source].get().strip()
+        self.key_status[source].set("Ready to save; not checked" if value else "Empty; save to remove")
+
+    def paste_key(self, source):
+        try:
+            value = self.clipboard_get().strip()
+        except tk.TclError:
+            self.feedback.set("Could not read the clipboard. Copy a key and try again.")
+            return
+        self.vars[source].set(value)
+        self.feedback.set("Key pasted. Check it or save when ready.")
+
+    def check_key(self, source):
+        value = self.vars[source].get().strip()
+        if not value or any(char.isspace() for char in value):
+            self.key_status[source].set("Enter a key without spaces before checking.")
+            return
+        revision = self.revisions[source]
+        self.key_status[source].set("Checking with the provider…")
+        self.check_buttons[source].state(["disabled"])
+        threading.Thread(target=self.check_in_background, args=(source, value, revision), daemon=True).start()
+
+    def check_in_background(self, source, value, revision):
+        try:
+            engine.check_api_key(source, value)
+            message = "Key accepted now. Save it to use this collection."
+        except HTTPError as exc:
+            code = exc.code
+            exc.close()
+            message = ("Key rejected or not authorized. Check it with the provider." if code in (401, 403) else
+                       "Provider rate limit reached. Try checking again later." if code == 429 else
+                       "Could not check the key. Try again later.")
+        except Exception:
+            message = "Could not check the key. Check your connection and try again."
+        self.app.inbox.put(("key_check", self.check_token, source, revision, message))
+
+    def finish_key_check(self, source, revision, message):
+        self.check_buttons[source].state(["!disabled"])
+        if revision == self.revisions[source]:
+            self.key_status[source].set(message)
 
     def save(self):
         changes = {source: value.get().strip() for source, value in self.vars.items()}
@@ -219,7 +289,7 @@ class App:
         self.filter = tk.StringVar(value="All evidence")
         self.result_query = tk.StringVar()
         self.show_saved = tk.BooleanVar()
-        self.choices = {key: tk.BooleanVar(value=key != "wikisource" and
+        self.choices = {key: tk.BooleanVar(value=key not in {"wikisource", "loc", "locmanuscripts"} and
                                            (key not in api_keys.KEY_INFO or self.has_api_key(key)))
                         for key in engine.SOURCES}
         self.report = ""
@@ -577,6 +647,12 @@ class App:
                 event = self.inbox.get_nowait()
             except queue.Empty:
                 break
+            if event[0] == "key_check":
+                _, token, source, revision, message = event
+                window = self.key_window
+                if window is not None and window.check_token is token and window.winfo_exists():
+                    window.finish_key_check(source, revision, message)
+                continue
             if event[0] == "progress":
                 _, done, total = event
                 self.progress.configure(value=100 * done / total)
