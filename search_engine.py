@@ -114,15 +114,25 @@ def excerpt(text, query, terms=()):
         wanted = set(terms)
         positions = [i for i, word in enumerate(words) if word in wanted]
         if len({words[i] for i in positions}) >= min(2, len(wanted)):
-            # Choose a window that contains the largest number of distinct terms.
-            i = max(positions, key=lambda n: len(set(words[max(0, n - 12):n + 25]) & wanted))
-            window = words[max(0, i - 12):i + 25]
-            if len(set(window) & wanted) >= min(2, len(wanted)):
-                start = matches[max(0, i - 12)][0]
-                end = matches[min(len(matches) - 1, i + 24)][1]
-                snippet = text[start:end][:480]
-                if len(set(tokens(snippet)) & wanted) >= min(2, len(wanted)):
-                    return snippet, False
+            best_score, best_excerpt = 0, ""
+            for position in positions:
+                first = max(0, position - 12)
+                last = min(len(matches) - 1, position + 24)
+                found = set(words[first:last + 1]) & wanted
+                if len(found) <= best_score:
+                    continue
+                start = matches[first][0]
+                end = min(matches[last][1], start + 480)
+                if matches[last][1] > end:
+                    # Count only complete matching words that fit in the visible excerpt.
+                    found = {words[i] for i in range(first, last + 1)
+                             if matches[i][1] <= end and words[i] in wanted}
+                if len(found) > best_score:
+                    best_score, best_excerpt = len(found), text[start:end]
+                if best_score == len(wanted):
+                    break
+            if best_score >= min(2, len(wanted)):
+                return best_excerpt, False
     return "", False
 
 

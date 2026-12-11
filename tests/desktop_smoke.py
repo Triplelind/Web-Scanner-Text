@@ -41,6 +41,41 @@ def run():
         for action in finder.buttons.values():
             assert action.winfo_ismapped()
             assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
+        # Each question is editable and leaves the user's source and date choices alone.
+        question_button = finder.questions_menu.master
+        assert question_button.winfo_ismapped()
+        assert question_button.winfo_rootx() + question_button.winfo_width() <= finder.search_canvas.winfo_rootx() + finder.search_canvas.winfo_width()
+        original_sources = {key: value.get() for key, value in finder.choices.items()}
+        finder.mode.set("topic")
+        finder.hint.set("old title hint")
+        expected = (
+            "Lord, what do you want me to do?",
+            "What have I done for Christ?",
+            "What am I doing for Christ?",
+            "What ought I to do for Christ?",
+            "Who are you, Lord, and who am I?",
+            "What is more delightful than the voice of the Lord calling to us?",
+        )
+        with patch.object(finder, "start") as search_now:
+            for index, question in enumerate(expected):
+                finder.questions_menu.invoke(index)
+                assert finder.mode.get() == "exact"
+                assert finder.text.get("1.0", "end-1c") == question
+                assert finder.hint.get() == ""
+                app.engine.validate({"mode": "exact", "query": question, "sources": ["archive"]})
+            topics = ("Francis of Assisi", "Ignatius Loyola Spiritual Exercises",
+                      "Rule of Saint Benedict", "Acts of the Apostles")
+            for index, topic in enumerate(topics, start=7):
+                finder.questions_menu.invoke(index)
+                assert finder.mode.get() == "topic"
+                assert finder.text.get("1.0", "end-1c") == topic
+                app.engine.validate({"mode": "topic", "query": topic, "sources": ["wellcome"]})
+            search_now.assert_not_called()
+        assert {key: value.get() for key, value in finder.choices.items()} == original_sources
+        assert finder.hi.get() == "1899"
+        finder.text.delete("1.0", "end")
+        finder.mode.set("exact")
+        finder.update_mode()
         finder.text.insert("1.0", "some phrase")
         finder.text.focus_force()
         root.update()

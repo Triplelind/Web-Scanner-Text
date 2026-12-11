@@ -29,6 +29,23 @@ MODES = {
 }
 
 
+QUESTIONS_TO_EXPLORE = (
+    "Lord, what do you want me to do?",
+    "What have I done for Christ?",
+    "What am I doing for Christ?",
+    "What ought I to do for Christ?",
+    "Who are you, Lord, and who am I?",
+    "What is more delightful than the voice of the Lord calling to us?",
+)
+
+SOURCES_TO_EXPLORE = (
+    ("Francis of Assisi", "Francis of Assisi"),
+    ("Ignatius and the Spiritual Exercises", "Ignatius Loyola Spiritual Exercises"),
+    ("The Rule of Saint Benedict", "Rule of Saint Benedict"),
+    ("Acts of the Apostles", "Acts of the Apostles"),
+)
+
+
 def safe_url(value):
     try:
         url = urlsplit(value)
@@ -241,7 +258,19 @@ class App:
         self.text = self.textbox(left, 4, 29)
         self.text.pack(fill="x")
         self.text.bind("<Control-Return>", self.search_shortcut)
-        ttk.Button(left, text="Load example", command=self.load_example).pack(anchor="w", pady=4)
+        examples = ttk.Frame(left, style="Panel.TFrame")
+        examples.pack(fill="x", pady=4)
+        ttk.Button(examples, text="Load example", command=self.load_example).pack(side="left")
+        question_button = ttk.Menubutton(examples, text="Questions & sources")
+        question_button.pack(side="left", padx=(6, 0))
+        self.questions_menu = tk.Menu(question_button, tearoff=False)
+        for question in QUESTIONS_TO_EXPLORE:
+            self.questions_menu.add_command(label=question, command=lambda q=question: self.load_research_example("exact", q))
+        self.questions_menu.add_separator()
+        for label, topic in SOURCES_TO_EXPLORE:
+            self.questions_menu.add_command(label="Find works: " + label,
+                                            command=lambda q=topic: self.load_research_example("topic", q))
+        question_button.configure(menu=self.questions_menu)
         self.label(left, "Title or topic hint (optional)")
         self.hint_entry = ttk.Entry(left, textvariable=self.hint)
         self.hint_entry.pack(fill="x", pady=(2, 5))
@@ -379,6 +408,15 @@ class App:
         self.hint.set("A Tale of Two Cities" if self.mode.get() == "exact" else "")
         if self.mode.get() == "exact":
             self.choices["wikisource"].set(True)
+
+    def load_research_example(self, mode, text):
+        """Prepare an editable search without changing collection settings."""
+        self.mode.set(mode)
+        self.update_mode()
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", text)
+        self.hint.set("")
+        self.status.set("Example loaded. Edit the wording or start a search.")
 
     def search_shortcut(self, _event):
         self.start()

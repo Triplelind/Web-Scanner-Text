@@ -18,7 +18,19 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 
 ## Search
 
-- **Exact passage** confirms consecutive words in source OCR or a search excerpt. It ignores case, punctuation and spacing. Use a short phrase of 2–24 words.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f6b621a4a2a3afef5e52ed5bbc7a027eb9a4e6ad8ee2c1f32e5ecac83c3d5871 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:22317b38509e994d447e417737cecc72c5ca78534d4b4911552b9bde49129597 -->
+
+- **Exact passage** confirms consecutive words in source OCR or a search excerpt. It ignores case, punctuation and spacing. Use a short phrase of 2–24 words. Use **Questions & sources** to load an editable question or search for related works. Different translations can use different wording, so a search may not find every version.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Related texts** extracts distinctive terms and looks for overlapping evidence. Check the excerpt to see why a document matched.
 - **Collection search** also surfaces catalog records, including museum objects. A catalog record does not verify that the document contains the search text.
 - **To year** defaults to **1899**. Leave the start year blank for all earlier dates reported by the collection. With a year bound set, undated records are excluded. Clear both fields to include undated records. A record's date may be its edition or object creation date, separate from the age of its subject.

@@ -18,6 +18,20 @@ class SearchTests(unittest.TestCase):
         self.assertIn("a fire in London", sample)
         self.assertEqual(engine.excerpt("A fire broke out in London.", "a fire in London"), ("", False))
 
+    def test_related_excerpt_finds_visible_match_after_long_ocr_words(self):
+        text = ("sun " + ("longword" * 12 + " ") * 6 + "healing " + "filler " * 45
+                + "sun healing in a short readable passage.")
+        snippet, exact = engine.excerpt(text, "solar healing", ["sun", "healing"])
+        self.assertFalse(exact)
+        self.assertIn("sun healing in a short readable passage", snippet)
+        self.assertLessEqual(len(snippet), 480)
+
+    def test_related_excerpt_prefers_window_with_more_distinct_terms(self):
+        text = "sun worship " + "filler " * 45 + "sun worship healing"
+        snippet, exact = engine.excerpt(text, "solar customs", ["sun", "worship", "healing"])
+        self.assertFalse(exact)
+        self.assertIn("sun worship healing", snippet)
+
     def test_exact_match_handles_combining_marks_without_splitting_words(self):
         text = "Le cafe\u0301 parisien"
         self.assertEqual(engine.excerpt(text, "le café parisien"), (text, True))
