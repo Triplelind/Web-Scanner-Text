@@ -27,6 +27,22 @@ def run():
                     "continuation": {"page": 2}}
 
         finder = app.App(root, data_dir=data_dir, run_search=search)
+        root.deiconify()
+        root.geometry("965x815")
+        root.update()
+        finder.search_canvas.yview_moveto(1)
+        root.update()
+        button = finder.search_button
+        assert button.winfo_ismapped()
+        assert button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+        root.withdraw()
+        assert finder.choices["wellcome"].get()
+        assert finder.checks["wellcome"].instate(["disabled"])
+        finder.mode.set("topic")
+        finder.update_mode()
+        assert not finder.checks["wellcome"].instate(["disabled"])
+        finder.mode.set("exact")
+        finder.update_mode()
         finder.text.insert("1.0", "a fire in London")
         finder.start()
         deadline = time.monotonic() + 5

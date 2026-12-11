@@ -18,6 +18,7 @@ SOURCES = {
     "delpher": ("Delpher newspapers", "Historical article OCR"),
     "wikisource": ("Wikisource", "Document text"),
     "openlibrary": ("Open Library", "Book catalog"),
+    "wellcome": ("Wellcome Collection", "Library and archive catalog"),
     "cleveland": ("Cleveland Museum of Art", "Museum catalog"),
 }
 LANGUAGES = {
@@ -346,6 +347,46 @@ def openlibrary(query, mode, terms, hint, lo, hi):
     return results, ""
 
 
+def wellcome_year(production):
+    """Return a year only when the catalog gives one unambiguous production year."""
+    years = set()
+    for event in production:
+        for date in event.get("dates", []):
+            years.update(int(year) for year in YEAR.findall(str(date.get("label", ""))))
+    return next(iter(years)) if len(years) == 1 else None
+
+
+def wellcome(query, mode, terms, hint, lo, hi):
+    """Search library and archive descriptions; these are catalog leads."""
+    lookup = hint or (query if mode == "topic" else " ".join(terms[:3]))
+    if not lookup:
+        return [], ""
+    if hi is not None and hi < 1:
+        return [], "No dates in the selected range can be searched in this catalog."
+
+    params = {"query": lookup, "pageSize": 50, "include": "production,contributors"}
+    if lo is not None and lo > 0:
+        params["production.dates.from"] = f"{lo:04d}-01-01"
+    if hi is not None:
+        params["production.dates.to"] = f"{hi:04d}-12-31"
+    data = get_json("https://api.wellcomecollection.org/catalogue/v2/works", params)
+
+    results = []
+    for work in data["results"]:
+        work_id = work.get("id", "")
+        if not isinstance(work_id, str) or not re.fullmatch(r"[a-z0-9]{8}", work_id):
+            continue
+        year = wellcome_year(work.get("production") or [])
+        if not in_years(year, lo, hi):
+            continue
+        authors = [c.get("agent", {}).get("label", "") for c in work.get("contributors") or []]
+        authors = ", ".join(name for name in authors if name)
+        results.append(row("wellcome", work_id, work.get("title"),
+                           f"https://wellcomecollection.org/works/{work_id}",
+                           author=authors, year=year, terms=terms))
+    return results, f"Reviewed the first {len(data['results'])} of {data['totalResults']} catalog matches."
+
+
 def cleveland(query, mode, terms, hint, lo, hi):
     lookup = hint or (query if mode == "topic" else " ".join(terms[:2]))
     if not lookup:
@@ -367,7 +408,8 @@ def cleveland(query, mode, terms, hint, lo, hi):
     return results, ""
 
 
-PROVIDERS = dict(wikisource=wikisource, archive=archive, delpher=delpher, openlibrary=openlibrary, cleveland=cleveland)
+PROVIDERS = dict(wikisource=wikisource, archive=archive, delpher=delpher,
+                 openlibrary=openlibrary, wellcome=wellcome, cleveland=cleveland)
 
 
 def validate(payload):

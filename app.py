@@ -114,10 +114,22 @@ class App:
         self.label(top, "Trace a passage. Find related works. Inspect the evidence.", "TLabel")
         body = ttk.Panedwindow(self.root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=24, pady=(0, 8))
-        left = ttk.Frame(body, style="Panel.TFrame", padding=13)
+        search_panel = ttk.Frame(body, style="Panel.TFrame")
         right = ttk.Frame(body, style="Panel.TFrame", padding=13)
-        body.add(left, weight=0)
+        body.add(search_panel, weight=0)
         body.add(right, weight=1)
+        self.search_panel = search_panel
+        self.search_canvas = tk.Canvas(search_panel, width=320, bg=PANEL, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(search_panel, orient="vertical", command=self.search_canvas.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.search_canvas.pack(side="left", fill="both", expand=True)
+        self.search_canvas.configure(yscrollcommand=scrollbar.set)
+        left = ttk.Frame(self.search_canvas, style="Panel.TFrame", padding=13)
+        window = self.search_canvas.create_window(0, 0, window=left, anchor="nw")
+        left.bind("<Configure>", lambda _: self.search_canvas.configure(scrollregion=self.search_canvas.bbox("all")))
+        self.search_canvas.bind("<Configure>", lambda event: self.search_canvas.itemconfigure(window, width=event.width))
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind_all(event, self.scroll_search_panel, add="+")
         self.label(left, "01 / SEARCH", "Section.TLabel")
         for key, (label, _, _) in MODES.items():
             ttk.Radiobutton(left, text=label, variable=self.mode, value=key, command=self.update_mode).pack(anchor="w")
@@ -204,6 +216,19 @@ class App:
         self.progress = ttk.Progressbar(footer, mode="indeterminate", length=88)
         self.progress.pack(side="right", padx=(8, 0))
         ttk.Label(footer, textvariable=self.status, wraplength=760).pack(side="left", fill="x", expand=True)
+
+    def scroll_search_panel(self, event):
+        """Scroll only when the pointer is over the search panel."""
+        widget = event.widget
+        if isinstance(widget, (tk.Text, ttk.Combobox)):
+            return
+        while widget is not None and widget is not self.search_panel:
+            widget = widget.master
+        if widget is None:
+            return
+        direction = -1 if event.num == 4 or event.delta > 0 else 1
+        self.search_canvas.yview_scroll(direction, "units")
+        return "break"
 
     def update_mode(self):
         mode = self.mode.get()

@@ -127,6 +127,41 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(next_data["results"][0]["kind"], "translated")
         self.assertIsNone(next_data["continuation"])
 
+    def test_wellcome_returns_dated_diary_as_catalog_record(self):
+        data = {"totalResults": 2, "results": [
+            {"id": "jqt847gp", "title": "A spiritual diary", "production": [{"dates": [{"label": "1781"}]}],
+             "contributors": [{"agent": {"label": "John Rutty"}}]},
+            {"id": "unknown1", "title": "Undated diary", "production": [], "contributors": []},
+        ]}
+        with patch.object(engine, "get_json", return_value=data) as request:
+            found = engine.search(self.payload(query="religious diary", mode="topic", sources=["wellcome"],
+                                               from_year=1700, to_year=1899))
+        params = request.call_args.args[1]
+        self.assertEqual(params["production.dates.from"], "1700-01-01")
+        self.assertEqual(params["production.dates.to"], "1899-12-31")
+        self.assertEqual([(r["title"], r["year"], r["kind"]) for r in found["results"]],
+                         [("A spiritual diary", 1781, "catalog")])
+        self.assertEqual(found["results"][0]["url"], "https://wellcomecollection.org/works/jqt847gp")
+        self.assertEqual(found["results"][0]["author"], "John Rutty")
+        self.assertIn("first 2 of 2", found["sources"][0]["note"])
+
+    def test_wellcome_keeps_ambiguous_dates_only_without_year_bounds(self):
+        period = [{"dates": [{"label": "1750-1760"}]}]
+        record = {"id": "abc12345", "title": "Diary", "production": period}
+        data = {"totalResults": 1, "results": [record]}
+        with patch.object(engine, "get_json", return_value=data):
+            all_years = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome"]))
+            bounded = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome"], to_year=1899))
+        self.assertIsNone(all_years["results"][0]["year"])
+        self.assertEqual(bounded["results"], [])
+
+    def test_wellcome_is_catalog_only_and_unavailable_is_reported(self):
+        with self.assertRaises(ValueError):
+            engine.validate(self.payload(sources=["wellcome"]))
+        with patch.object(engine, "get_json", side_effect=TimeoutError):
+            result = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome"]))
+        self.assertEqual(result["sources"][0]["status"], "unavailable")
+
     def test_year_cutoff_does_not_label_undated_records_as_old(self):
         self.assertFalse(engine.in_years(None, None, 1899))
         self.assertTrue(engine.in_years(None, None, None))

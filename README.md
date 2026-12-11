@@ -35,7 +35,14 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 | --- | --- |
 | Accounts of solar beliefs in historic journals | **Related texts** → `sun worship`; add the title hint `sun worship` and select **Internet Archive** and **Archive journals only**. |
 | Historical claims about sunlight and health | **Related texts** → `direct sunlight general health`; use `importance of direct sunlight` as a title hint and leave the journals filter off to include pamphlets. |
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0e36e722a0aa5967d7c3722811ee2baddd0b030ec2e06d84ecc87c70b942667a -->
+
 | The Sun and ancient Egyptian monuments | **Related texts** → `sun Egyptian temples`; use the title hint `the dawn of astronomy` for a targeted search. |
+| Religious diaries and spiritual journals | **Collection search** → `religious diary` or `spiritual diary`; select **Wellcome Collection**, **Internet Archive**, and **Open Library**. Try names of traditions, places, or diarists to refine your search. |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Collection coverage
 
@@ -48,7 +55,13 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 <!-- /coderabbit-ai-generated:v1 -->
 - [Delpher newspapers](https://www.delpher.nl/nl/kranten): indexed article search and verification from public OCR where available. Historic spelling and OCR errors can affect results.
 - [Wikisource](https://www.mediawiki.org/wiki/API:Search): indexed pages in the chosen language, verified against returned snippets.
-- [Open Library](https://openlibrary.org/dev/docs/api/search) and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4091c4d7146d879edeb5597841683db0d8c6a1ad3f65d7cb42184af4b7ba5dce -->
+
+- [Open Library](https://openlibrary.org/dev/docs/api/search), [Wellcome Collection](https://developers.wellcomecollection.org/api/catalogue), and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads. Wellcome searches the first 50 matching works and displays an unambiguous production year when available. When a year filter is active, records without one unambiguous year are omitted; clear the year fields to include them.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - [MyMemory](https://mymemory.translated.net/doc/spec.php): optional translation, subject to provider quotas and availability.
 
 Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane.
