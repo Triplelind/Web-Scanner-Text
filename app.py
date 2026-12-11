@@ -8,6 +8,7 @@ import stat
 import tempfile
 import threading
 import tkinter as tk
+import unicodedata
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -152,6 +153,7 @@ class App:
         self.status = tk.StringVar(value="Ready.")
         self.summary = tk.StringVar()
         self.filter = tk.StringVar(value="All evidence")
+        self.result_query = tk.StringVar()
         self.show_saved = tk.BooleanVar()
         self.choices = {key: tk.BooleanVar(value=key != "wikisource" and
                                            (key not in api_keys.KEY_INFO or self.has_api_key(key)))
@@ -159,6 +161,7 @@ class App:
         self.report = ""
         self.style()
         self.build()
+        self.result_query.trace_add("write", lambda *_: self.render())
         self.update_mode()
         self.render()
         self.pending = root.after(80, self.poll)
@@ -278,6 +281,11 @@ class App:
         ttk.Button(controls, text="Export CSV", command=self.export_csv).pack(side="right")
         self.next_button = ttk.Button(controls, text="Scan next Archive batch", command=self.next_archive, state="disabled")
         self.next_button.pack(side="right", padx=(0, 4))
+        filter_row = ttk.Frame(right, style="Panel.TFrame")
+        filter_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(filter_row, text="Filter loaded records:", style="Panel.TLabel").pack(side="left", padx=(0, 6))
+        ttk.Entry(filter_row, textvariable=self.result_query).pack(side="left", fill="x", expand=True)
+        ttk.Button(filter_row, text="Clear", command=lambda: self.result_query.set("")).pack(side="left", padx=(6, 0))
         grid = ttk.Frame(right, style="Panel.TFrame")
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
@@ -304,6 +312,7 @@ class App:
         actions.pack(fill="x")
         self.buttons = {}
         for key, label, action in (("url", "Open record", lambda: self.open_link("url")),
+                                   ("copy", "Copy link", self.copy_link),
                                    ("evidence_url", "Open OCR", lambda: self.open_link("evidence_url")),
                                    ("similar", "Find related", self.related),
                                    ("saved", "Save record", self.toggle_save)):
@@ -445,6 +454,7 @@ class App:
                 self.show_saved.set(False)
                 if not append:
                     self.filter.set("All evidence")
+                    self.result_query.set("")
                 batch_report = "\n".join(
                     f"{engine.SOURCES[s['id']][0]}: " +
                     (f"{s['count']} returned. " if s["status"] == "ok" else "Unavailable. ") + s["note"]
@@ -468,7 +478,15 @@ class App:
         self.update_next_button()
         which = self.filter.get()
         src = self.saved if self.show_saved.get() else self.results
-        self.rows = [r for r in src if which == "All evidence" or KINDS[r["kind"]] == which]
+        query = unicodedata.normalize("NFKC", self.result_query.get().strip()).casefold()
+        self.rows = []
+        for record in src:
+            if which != "All evidence" and KINDS[record["kind"]] != which:
+                continue
+            fields = (record["title"], record["author"], engine.SOURCES[record["source"]][0],
+                      record["excerpt"], str(record["year"]) if record["year"] is not None else "")
+            if not query or any(query in unicodedata.normalize("NFKC", value).casefold() for value in fields):
+                self.rows.append(record)
         self.table.delete(*self.table.get_children())
         for index, r in enumerate(self.rows):
             year = r["year"] if r["year"] is not None else "—"
@@ -493,7 +511,8 @@ class App:
     def show_details(self):
         r = self.selection()
         for key, button in self.buttons.items():
-            enabled = r and (safe_url(r.get(key, "")) if key in {"url", "evidence_url"} else True)
+            link_field = "url" if key == "copy" else key
+            enabled = r and (safe_url(r.get(link_field, "")) if link_field in {"url", "evidence_url"} else True)
             button.state(["!disabled"] if enabled else ["disabled"])
         report = "\n\nCollection report\n" + self.report if self.report and not self.show_saved.get() else ""
         if not r:
@@ -524,6 +543,18 @@ class App:
         r = self.selection()
         if r and safe_url(r.get(field, "")):
             webbrowser.open(r[field])
+
+    def copy_link(self):
+        record = self.selection()
+        if not record or not safe_url(record.get("url", "")):
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(record["url"])
+        except tk.TclError:
+            self.status.set("Could not copy the link.")
+            return
+        self.status.set("Record link copied.")
 
     def related(self):
         r = self.selection()

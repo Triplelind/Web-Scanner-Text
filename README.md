@@ -27,7 +27,13 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 
 <!-- coderabbit-ai-generated-section:v1:e8240c290ea319281ad73c0d881f2525970907dea9a2ac00d09997c0f051ecc0 -->
 
-- Select a result to inspect the excerpt, open the original collection record or public OCR, or save it. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7967dbb68eaa1ac8c709f69098cd527e965a8eb7b2f8bb523ec36f4d2fcc33aa -->
+
+- Select a result to inspect the excerpt, open the original collection record or public OCR, copy its link, or save it. Filter loaded records by title, author, source, year, or excerpt; the filter also works on your saved list. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

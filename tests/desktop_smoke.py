@@ -1,5 +1,6 @@
 """Tk interaction checks; run using Xvfb or an existing display."""
 
+import csv
 import tempfile
 import time
 import tkinter as tk
@@ -34,6 +35,12 @@ def run():
         assert button.winfo_ismapped()
         assert button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height()
         assert button.winfo_rooty() >= finder.search_canvas.winfo_rooty() + finder.search_canvas.winfo_height()
+        copy = finder.buttons["copy"]
+        assert copy.winfo_ismapped() and copy.instate(["disabled"])
+        assert copy.winfo_rootx() + copy.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+        for action in finder.buttons.values():
+            assert action.winfo_ismapped()
+            assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
         finder.text.insert("1.0", "some phrase")
         finder.text.focus_force()
         root.update()
@@ -105,6 +112,11 @@ def run():
         finder.table.selection_set("0")
         root.update()
         assert "a fire in London" in finder.details.get("1.0", "end")
+        finder.buttons["copy"].invoke()
+        assert root.clipboard_get() == "https://example.org/1"
+        with patch.object(root, "clipboard_clear", side_effect=tk.TclError("unavailable")):
+            finder.copy_link()
+            assert finder.status.get() == "Could not copy the link."
         finder.saved_path.write_text("damaged JSON", encoding="utf-8")
         with patch.object(app.messagebox, "showerror") as error:
             finder.toggle_save()
@@ -123,24 +135,64 @@ def run():
                     error.assert_called_once()
         assert "Exact wording" in (data_dir / "results.csv").read_text()
         next_result = row("archive", "historic", "Another chronicle", "https://archive.org/details/historic",
-                          "exact", year=1667, snippet="a fire in London")
+                          "exact", author="Alice", year=1667, snippet="a fire in London")
         with patch.object(app.engine, "continue_archive", return_value={
             "results": [result, next_result], "order": "evidence", "continuation": None,
             "sources": [{"id": "archive", "status": "ok", "note": "Candidates 6–10 of 10.", "count": 2}],
         }):
             assert not finder.next_button.instate(["disabled"])
+            finder.result_query.set("chronicle")
             finder.next_archive()
             deadline = time.monotonic() + 5
             while finder.busy and time.monotonic() < deadline:
                 root.update()
                 time.sleep(.015)
             assert len(finder.rows) == 2 and "Candidates 6–10 of 10." in finder.report
+            assert finder.result_query.get() == "chronicle"
             assert finder.next_button.instate(["disabled"])
+        finder.result_query.set("ALICE")
+        assert [r["title"] for r in finder.rows] == ["Another chronicle"]
+        with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "filtered.csv")):
+            finder.export_csv()
+        with (data_dir / "filtered.csv").open(encoding="utf-8-sig", newline="") as file:
+            assert [r["title"] for r in csv.DictReader(file)] == ["Another chronicle"]
+        finder.result_query.set("1667")
+        assert len(finder.rows) == 1 and finder.rows[0]["author"] == "Alice"
+        finder.result_query.set("WIKISOURCE")
+        assert len(finder.rows) == 1 and finder.rows[0]["source"] == "wikisource"
+        finder.results.append(row("wellcome", "accent", "Cafe\u0301 diary", "https://example.org/3"))
+        finder.result_query.set("CAFÉ")
+        assert len(finder.rows) == 1 and finder.rows[0]["id"] == "wellcome:accent"
+        finder.result_query.set("not found")
+        assert not finder.rows and finder.buttons["copy"].instate(["disabled"])
+        unsafe = row("wellcome", "unsafe", "Unsafe link", "javascript:alert(1)")
+        finder.results.append(unsafe)
+        finder.result_query.set("unsafe link")
+        finder.table.selection_set("0")
+        root.update()
+        assert finder.buttons["copy"].instate(["disabled"])
+        finder.copy_link()
+        assert root.clipboard_get() == "https://example.org/1"
+        finder.results.remove(unsafe)
+        finder.filter.set("Related excerpt")
+        finder.result_query.set("chronicle")
+        assert not finder.rows
+        finder.filter.set("All evidence")
+        finder.result_query.set("wikisource")
         finder.show_saved.set(True)
         finder.render()
+        assert len(finder.rows) == 1 and finder.rows[0]["source"] == "wikisource"
         finder.table.selection_set("0")
         finder.toggle_save()
         assert finder.read_saved() == []
+        finder.show_saved.set(False)
+        finder.result_query.set("old unmatched filter")
+        finder.start()
+        deadline = time.monotonic() + 5
+        while finder.busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.015)
+        assert finder.result_query.get() == "" and len(finder.rows) == 1
         finder.results = [row("nationalarchives", "diary", "Religious diary", "https://example.org/2",
                               snippet="Dates: 1793–1819")]
         finder.show_saved.set(False)
