@@ -19,7 +19,12 @@ def run():
         root = tk.Tk()
         root.withdraw()
         result = row("wikisource", 1, "The Chronicle", "https://example.org/1",
-                     "exact", year=1666, snippet="a fire in London")
+                     "exact", year=1666, snippet="📚 a fire in London", terms=("chronicle", "fire"))
+        result["matched_phrase"] = "a fire in London"
+
+        def highlighted():
+            ranges = finder.details.tag_ranges("highlight")
+            return [finder.details.get(ranges[i], ranges[i + 1]) for i in range(0, len(ranges), 2)]
 
         def search(payload, api_keys=None):
             assert payload["mode"] == "exact" and payload["to_year"] == 1899
@@ -158,6 +163,7 @@ def run():
         finder.table.selection_set("0")
         root.update()
         assert "a fire in London" in finder.details.get("1.0", "end")
+        assert highlighted() == ["Chronicle", "a fire in London"]
         finder.buttons["copy"].invoke()
         assert root.clipboard_get() == "https://example.org/1"
         with patch.object(root, "clipboard_clear", side_effect=tk.TclError("unavailable")):
@@ -229,6 +235,8 @@ def run():
         finder.render()
         assert len(finder.rows) == 1 and finder.rows[0]["source"] == "wikisource"
         finder.table.selection_set("0")
+        root.update()
+        assert highlighted() == ["Chronicle", "a fire in London"]
         finder.toggle_save()
         assert finder.read_saved() == []
         finder.show_saved.set(False)
@@ -240,7 +248,8 @@ def run():
             time.sleep(.015)
         assert finder.result_query.get() == "" and len(finder.rows) == 1
         legacy_record = row("nationalarchives", "old", "Religious diary", "https://example.org/old",
-                            author="Cambridge University Library", snippet="Dates: 1793–1819")
+                            author="Cambridge University Library", snippet="Dates: 1793–1819",
+                            terms=("religious", "diary"))
         original = json.dumps([legacy_record])
         finder.saved_path.write_text(original, encoding="utf-8")
         finder.saved = finder.read_saved()
@@ -255,6 +264,7 @@ def run():
         assert "Author: Cambridge University Library" not in details
         assert "document text was not confirmed" in details
         assert "Dates: 1793–1819" in details
+        assert highlighted() == ["Religious", "diary"]
         assert finder.saved_path.read_text(encoding="utf-8") == original
         with patch.object(finder, "start") as search_related:
             finder.related()

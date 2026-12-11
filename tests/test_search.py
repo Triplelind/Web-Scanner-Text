@@ -56,6 +56,7 @@ class SearchTests(unittest.TestCase):
             data = engine.search(self.payload(from_year=1600, to_year=1700))
         self.assertEqual([(r["id"], r["kind"]) for r in data["results"]], [("wikisource:en:1", "exact")])
         self.assertIn("a fire in London", data["results"][0]["excerpt"])
+        self.assertEqual(data["results"][0]["matched_phrase"], "a fire in London")
 
     def test_archive_never_fetches_private_or_overlimit_ocr(self):
         metadata = {"metadata": {}, "files": [
@@ -100,6 +101,7 @@ class SearchTests(unittest.TestCase):
             data = engine.search(self.payload(language="fr", translate=True))
         self.assertEqual(data["translated_query"], "Un incendie à Londres")
         self.assertEqual(data["results"][0]["kind"], "translated")
+        self.assertEqual(data["results"][0]["matched_phrase"], "Un incendie à Londres")
         self.assertEqual(data["results"][0]["url"], "https://fr.wikisource.org/?curid=8")
 
     def test_delpher_checks_article_ocr_and_excludes_post_cutoff(self):
@@ -153,8 +155,10 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(data["results"], [record])
 
     def test_archive_pagination_preserves_original_query_and_details(self):
-        one = engine.row("archive", "a", "First result", "https://archive.org/details/a", "exact")
-        two = engine.row("archive", "b", "Next result", "https://archive.org/details/b", "exact")
+        one = engine.row("archive", "a", "First result", "https://archive.org/details/a", "exact",
+                         snippet="Un incendie à Londres")
+        two = engine.row("archive", "b", "Next result", "https://archive.org/details/b", "exact",
+                         snippet="Un incendie à Londres")
 
         def fake_archive(*args, **kwargs):
             if kwargs.get("page", 1) == 1:
@@ -171,6 +175,7 @@ class SearchTests(unittest.TestCase):
 
         self.assertEqual(translate.call_count, 2)
         self.assertEqual(next_data["results"][0]["kind"], "translated")
+        self.assertEqual(next_data["results"][0]["matched_phrase"], "Un incendie à Londres")
         self.assertIsNone(next_data["continuation"])
 
     def test_wellcome_returns_dated_diary_as_catalog_record(self):

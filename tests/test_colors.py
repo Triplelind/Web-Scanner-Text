@@ -22,7 +22,8 @@ class ColorTests(unittest.TestCase):
                  (app.TEXT, app.BUTTON), (app.TEXT, app.HOVER), (app.TEXT, app.ALTERNATE),
                  (app.MUTED, app.PANEL), (app.MUTED, app.BUTTON),
                  (app.ACCENT, app.BG), (app.ACCENT, app.PANEL),
-                 (app.FIELD, app.ACCENT), (app.FIELD, app.SELECTED), (app.FIELD, "#17483f"))
+                 (app.FIELD, app.ACCENT), (app.FIELD, app.SELECTED), (app.FIELD, "#17483f"),
+                 (app.TEXT, app.HIGHLIGHT))
         for foreground, background in pairs:
             with self.subTest(foreground=foreground, background=background):
                 self.assertGreaterEqual(contrast(foreground, background), 4.5)

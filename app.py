@@ -21,6 +21,7 @@ BG, PANEL, FIELD = "#e9ede9", "#f6f7f2", "#ffffff"
 TEXT, MUTED, ACCENT = "#1b2c2a", "#455b56", "#215f56"
 BORDER, BUTTON, HOVER = "#71877e", "#e1eae4", "#ccdfd2"
 SELECTED, ALTERNATE, GOLD = ACCENT, "#eef4ef", "#8a5a1a"
+HIGHLIGHT = "#ffec9b"
 DATA = Path.home() / "BookEventFinder"
 KINDS = {"exact": "Exact wording", "translated": "Translated wording", "text": "Related excerpt", "catalog": "Catalog record"}
 MODES = {
@@ -54,6 +55,25 @@ def safe_url(value):
         return url.scheme == "https" and bool(url.hostname)
     except (ValueError, TypeError, AttributeError):
         return False
+
+
+def highlight_spans(text, terms=(), phrase=""):
+    """Return offsets in the original text, using the search engine's word matching."""
+    spans = list(engine.word_spans(text))
+    words = [unicodedata.normalize("NFKC", text[start:end]).casefold() for start, end in spans]
+    target = engine.tokens(phrase)
+    if target:
+        matches = []
+        for index in range(len(words) - len(target) + 1):
+            if words[index:index + len(target)] == target:
+                start, end = spans[index][0], spans[index + len(target) - 1][1]
+                if matches and start < matches[-1][1]:
+                    matches[-1] = (matches[-1][0], end)
+                else:
+                    matches.append((start, end))
+        return matches
+    wanted = {word for term in terms for word in engine.tokens(term)}
+    return [span for span, word in zip(spans, words) if word in wanted]
 
 
 def archive_art(parent):
@@ -377,6 +397,8 @@ class App:
         self.details = self.textbox(details_frame, 6, 1, "disabled")
         self.details.configure(font=("TkDefaultFont", 11), spacing1=2)
         self.details.tag_configure("record_title", font=("TkDefaultFont", 12, "bold"), spacing3=4)
+        self.details.tag_configure("highlight", background=HIGHLIGHT, foreground=TEXT)
+        self.details.tag_raise("sel")
         self.details.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(details_frame, command=self.details.yview)
         scroll.pack(side="right", fill="y")
@@ -581,10 +603,15 @@ class App:
         self.summary.set(f"{title}  /  {len(self.rows)}" if self.report or self.show_saved.get() else "No search run yet")
         self.show_details()
 
-    def set_details(self, text, title=False):
+    def set_details(self, text, title=False, highlights=()):
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
-        self.details.insert("1.0", text)
+        offset = 0
+        for start, end in highlights:
+            self.details.insert("end", text[offset:start])
+            self.details.insert("end", text[start:end], ("highlight",))
+            offset = end
+        self.details.insert("end", text[offset:])
         if title:
             self.details.tag_add("record_title", "1.0", "1.end")
         self.details.configure(state="disabled")
@@ -608,6 +635,7 @@ class App:
             return
         self.buttons["saved"].configure(text="Remove saved" if any(r["id"] == old["id"] for old in self.saved) else "Save record")
         detail = f"{r['title']}\n{KINDS[r['kind']]} • {engine.SOURCES[r['source']][0]}"
+        highlights = highlight_spans(r["title"], r["terms"])
         if r.get("language") in engine.LANGUAGES:
             detail += " • " + engine.LANGUAGES[r["language"]]
         if r["kind"] == "translated":
@@ -627,10 +655,15 @@ class App:
         if r.get("downloads") is not None:
             detail += f"\n{r['downloads']} Internet Archive downloads (not a reader count)"
         if r["excerpt"]:
-            detail += "\n\n" + r["excerpt"]
+            detail += "\n\n"
+            phrase = r.get("matched_phrase", "")
+            phrase = phrase if isinstance(phrase, str) else ""
+            matches = highlight_spans(r["excerpt"], r["terms"], phrase)
+            highlights.extend((len(detail) + start, len(detail) + end) for start, end in matches)
+            detail += r["excerpt"]
         if r["terms"]:
             detail += "\n\nMatched terms: " + ", ".join(r["terms"])
-        self.set_details(detail + report, title=True)
+        self.set_details(detail + report, title=True, highlights=highlights)
 
     def open_link(self, field):
         r = self.selection()

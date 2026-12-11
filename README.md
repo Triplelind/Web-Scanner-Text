@@ -61,7 +61,13 @@ The title uses Sans Forgetica when it is installed; otherwise it uses the system
 
 <!-- coderabbit-ai-generated-section:v1:0c217de0fda447b1187d1c3c3b67c272aae3463ba07086accc6a66b3c1586a27 -->
 
-- Select a result to inspect the excerpt, open the original collection record or public OCR, copy its link, or save it. Filter loaded records by title, credit, source, year, or excerpt; the filter also works on your saved list. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:468c9eb757aef4a32f2693f9178a2b381cc9e718e1d615c76735916acabc00fe -->
+
+- Select a result to inspect the excerpt, open the original collection record or public OCR, copy its link, or save it. The details pane highlights the matched phrase in exact results and matching search terms in titles and other excerpts. Older saved records highlight their stored matching terms. Highlights help locate words; check the source for context. Filter loaded records by title, credit, source, year, or excerpt; the filter also works on your saved list. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

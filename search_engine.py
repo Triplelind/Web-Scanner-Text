@@ -676,6 +676,8 @@ def search(payload, api_keys=None):
                     item["language"] = language if source == "wikisource" else ""
                     if translate and item["kind"] == "exact":
                         item["kind"] = "translated"
+                    if item["kind"] in {"exact", "translated"} and item["excerpt"]:
+                        item["matched_phrase"] = query
                     current = results.get(item["id"])
                     if current is None or (weight(item), len(item["terms"])) > (weight(current), len(current["terms"])):
                         results[item["id"]] = item
@@ -705,6 +707,9 @@ def continue_archive(continuation):
         for item in rows:
             if item["kind"] == "exact":
                 item["kind"] = "translated"
+    for item in rows:
+        if item["kind"] in {"exact", "translated"} and item["excerpt"]:
+            item["matched_phrase"] = params["query"]
     return dict(results=rows, sources=[dict(id="archive", status="ok", count=len(rows), note=note)],
                 order=params["order"], continuation=dict(continuation, page=next_page) if next_page else None)
 
