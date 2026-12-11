@@ -26,7 +26,13 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 
 <!-- coderabbit-ai-generated-section:v1:22317b38509e994d447e417737cecc72c5ca78534d4b4911552b9bde49129597 -->
 
-- **Exact passage** confirms consecutive words in source OCR or a search excerpt. It ignores case, punctuation and spacing. Use a short phrase of 2–24 words. Use **Questions & sources** to load an editable question or search for related works. Different translations can use different wording, so a search may not find every version.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ca52d47ec4d70b646fb4485848ea07e6bf51c0df07113a2a67574a18aa9e9d9f -->
+
+- **Exact passage** confirms consecutive words in source OCR or a search excerpt. It ignores case, punctuation and spacing. Use a short phrase of 2–24 words. Use **Questions & sources** to load an editable question or search for related works. The examples are starting points, not evidence of attribution. Different translations can use different wording, so a search may not find every version.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -43,7 +49,13 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 
 <!-- coderabbit-ai-generated-section:v1:7967dbb68eaa1ac8c709f69098cd527e965a8eb7b2f8bb523ec36f4d2fcc33aa -->
 
-- Select a result to inspect the excerpt, open the original collection record or public OCR, copy its link, or save it. Filter loaded records by title, author, source, year, or excerpt; the filter also works on your saved list. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0c217de0fda447b1187d1c3c3b67c272aae3463ba07086accc6a66b3c1586a27 -->
+
+- Select a result to inspect the excerpt, open the original collection record or public OCR, copy its link, or save it. Filter loaded records by title, credit, source, year, or excerpt; the filter also works on your saved list. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -108,7 +120,15 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:544d7a94c8813137b75b24574dd8b424e60672ea0754aaf42b77de25bbbed34b -->
+
+Catalog credits are labeled as authors, creators, contributors, associated names, publishers, or holding institutions according to the collection field. These roles alone do not establish authorship. Older saved records are displayed using their collection’s original field. CSV exports retain the original columns and append the additional credit fields.
+
 Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Saved records are kept in `~/BookEventFinder/research_list.json`. The previous desktop application, its batch import, and its original saved list remain available with `python3 book_event_finder_v7.py`.
 

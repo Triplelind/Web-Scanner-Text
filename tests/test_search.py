@@ -105,7 +105,7 @@ class SearchTests(unittest.TestCase):
     def test_delpher_checks_article_ocr_and_excludes_post_cutoff(self):
         index = ET.fromstring("""<response>
           <numberOfRecords>2</numberOfRecords><records>
-            <recordData><title>Gazette</title><date>1749/01/01</date>
+            <recordData><title>Gazette</title><publisher>Amsterdam printer</publisher><date>1749/01/01</date>
               <identifier>https://resolver.kb.nl/resolve?urn=ddd:100:mpeg21:a0:ocr</identifier>
             </recordData><recordData><title>Newer paper</title><date>1901/01/01</date>
               <identifier>https://resolver.kb.nl/resolve?urn=ddd:200:mpeg21:a0:ocr</identifier>
@@ -115,6 +115,8 @@ class SearchTests(unittest.TestCase):
             data = engine.search(self.payload(query="groote brand", language="nl", sources=["delpher"], to_year=1899))
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual([(r["year"], r["kind"]) for r in data["results"]], [(1749, "exact")])
+        self.assertEqual(data["results"][0]["publisher"], "Amsterdam printer")
+        self.assertEqual(data["results"][0]["author"], "")
 
     def test_sort_uses_actual_download_counts_and_keeps_unknown_last(self):
         base = "https://archive.org/details/"
@@ -186,7 +188,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual([(r["title"], r["year"], r["kind"]) for r in found["results"]],
                          [("A spiritual diary", 1781, "catalog")])
         self.assertEqual(found["results"][0]["url"], "https://wellcomecollection.org/works/jqt847gp")
-        self.assertEqual(found["results"][0]["author"], "John Rutty")
+        self.assertEqual(found["results"][0]["author"], "")
+        self.assertEqual(found["results"][0]["contributors"], "John Rutty")
         self.assertIn("first 2 of 2", found["sources"][0]["note"])
 
     def test_wellcome_keeps_ambiguous_dates_only_without_year_bounds(self):
@@ -215,6 +218,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(result["results"][0]["kind"], "catalog")
         self.assertEqual(result["results"][0]["url"], "https://discovery.nationalarchives.gov.uk/details/r/N13894571")
         self.assertIn("1793-1819", result["results"][0]["excerpt"])
+        self.assertEqual(result["results"][0]["author"], "")
+        self.assertEqual(result["results"][0]["held_by"], "Cambridge University Library")
 
     def test_smithsonian_uses_record_id_and_never_includes_key_in_result(self):
         data = {"response": {"rowCount": 2, "rows": [
@@ -229,6 +234,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(request.call_args.args[1]["api_key"], "secret-value")
         self.assertEqual(len(result["results"]), 1)
         self.assertEqual(result["results"][0]["url"], "https://www.si.edu/object/nmah_529525")
+        self.assertEqual(result["results"][0]["author"], "")
+        self.assertEqual(result["results"][0]["associated_names"], "Henry")
         self.assertNotIn("secret-value", str(result))
 
     def test_europeana_filters_years_and_removes_api_key_from_links(self):
@@ -239,7 +246,20 @@ class SearchTests(unittest.TestCase):
                                    api_keys={"europeana": "secret-value"})
         self.assertEqual(request.call_args.args[1]["qf"], "YEAR:[* TO 1899]")
         self.assertEqual(result["results"][0]["url"], "https://www.europeana.eu/item/317/abc")
+        self.assertEqual(result["results"][0]["author"], "")
+        self.assertEqual(result["results"][0]["creators"], "A writer")
         self.assertNotIn("secret-value", str(result))
+
+    def test_archive_and_cleveland_preserve_creator_role(self):
+        archive_items = [{"identifier": "diary", "title": "Diary", "creator": ["A creator"]}]
+        with patch.object(engine, "archive_candidates", return_value=(archive_items, 1)):
+            archive = engine.search(self.payload(query="diary", mode="topic", sources=["archive"]))
+        artwork = {"data": [{"id": 42, "title": "Diary", "creators": [{"description": "A maker"}]}]}
+        with patch.object(engine, "get_json", return_value=artwork):
+            cleveland = engine.search(self.payload(query="diary", mode="topic", sources=["cleveland"]))
+        for result, credit in ((archive, "A creator"), (cleveland, "A maker")):
+            self.assertEqual(result["results"][0]["creators"], credit)
+            self.assertEqual(result["results"][0]["author"], "")
 
     def test_missing_and_rejected_keys_are_reported_without_exposing_secrets(self):
         payload = self.payload(query="diary", mode="topic", sources=["smithsonian"])

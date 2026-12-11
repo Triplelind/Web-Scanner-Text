@@ -24,6 +24,30 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(records[0]["source"], "Wellcome Collection")
         self.assertEqual(records[0]["year"], "1781")
 
+    def test_export_labels_legacy_and_current_credits(self):
+        legacy = search_engine.row("nationalarchives", "1", "Diary", "https://example.org/1",
+                                   author="Cambridge University Library")
+        current = search_engine.row("archive", "2", "Book", "https://example.org/2",
+                                    author="An author", creators="=A creator")
+        app.write_results_csv(self.path, [legacy, current])
+        with self.path.open(encoding="utf-8-sig", newline="") as file:
+            reader = csv.DictReader(file)
+            self.assertEqual(reader.fieldnames[:9], ["title", "source", "kind", "author", "year", "downloads",
+                                                     "excerpt", "url", "evidence_url"])
+            old, new = list(reader)
+        self.assertEqual(old["author"], "")
+        self.assertEqual(old["held_by"], "Cambridge University Library")
+        self.assertEqual(new["author"], "An author")
+        self.assertEqual(new["creators"], "'=A creator")
+
+    def test_legacy_credits_keep_their_source_roles(self):
+        for source, field in search_engine.LEGACY_CREDIT_FIELDS.items():
+            with self.subTest(source=source):
+                old = search_engine.row(source, "1", "Record", "https://example.org/1", author="Old credit")
+                credits = search_engine.record_credits(old)
+                self.assertEqual(credits["author"], "")
+                self.assertEqual(credits[field], "Old credit")
+
     def test_failed_export_does_not_replace_existing_file(self):
         self.path.write_bytes(b"original research")
         with patch.object(app.os, "replace", side_effect=OSError("disk error")):

@@ -1,6 +1,7 @@
 """Tk interaction checks; run using Xvfb or an existing display."""
 
 import csv
+import json
 import tempfile
 import time
 import tkinter as tk
@@ -228,6 +229,33 @@ def run():
             root.update()
             time.sleep(.015)
         assert finder.result_query.get() == "" and len(finder.rows) == 1
+        legacy_record = row("nationalarchives", "old", "Religious diary", "https://example.org/old",
+                            author="Cambridge University Library", snippet="Dates: 1793–1819")
+        original = json.dumps([legacy_record])
+        finder.saved_path.write_text(original, encoding="utf-8")
+        finder.saved = finder.read_saved()
+        finder.show_saved.set(True)
+        finder.result_query.set("Cambridge University Library")
+        finder.render()
+        assert len(finder.rows) == 1
+        finder.table.selection_set("0")
+        root.update()
+        details = finder.details.get("1.0", "end")
+        assert "Held by: Cambridge University Library" in details
+        assert "Author: Cambridge University Library" not in details
+        assert "document text was not confirmed" in details
+        assert "Dates: 1793–1819" in details
+        assert finder.saved_path.read_text(encoding="utf-8") == original
+        with patch.object(finder, "start") as search_related:
+            finder.related()
+            search_related.assert_called_once()
+        assert finder.text.get("1.0", "end-1c") == "Religious diary"
+        with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "legacy.csv")):
+            finder.export_csv()
+        with (data_dir / "legacy.csv").open(encoding="utf-8-sig", newline="") as file:
+            exported = next(csv.DictReader(file))
+        assert exported["author"] == "" and exported["held_by"] == "Cambridge University Library"
+        finder.result_query.set("")
         finder.results = [row("nationalarchives", "diary", "Religious diary", "https://example.org/2",
                               snippet="Dates: 1793–1819")]
         finder.show_saved.set(False)

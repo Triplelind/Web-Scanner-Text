@@ -162,11 +162,41 @@ def get_json(url, params=()):
     return json.loads(read(url + ("?" + urlencode(params) if params else ""), 3_000_000))
 
 
-def row(source, id_, title, url, kind="catalog", author="", year=None, snippet="", terms=(), evidence_url="", downloads=None):
-    matches = sorted(set(terms) & set(tokens(f"{title} {author} {snippet}")))
+CREDIT_LABELS = {
+    "creators": "Creators", "contributors": "Contributors", "associated_names": "Associated names",
+    "publisher": "Publisher", "held_by": "Held by",
+}
+# Older saved records placed each source's non-author credit in the author field.
+LEGACY_CREDIT_FIELDS = {
+    "archive": "creators", "europeana": "creators", "cleveland": "creators",
+    "wellcome": "contributors", "smithsonian": "associated_names", "delpher": "publisher",
+    "nationalarchives": "held_by",
+}
+
+
+def record_credits(record):
+    """Read credits from current and older saved records without rewriting them."""
+    credits = {}
+    for field in ("author", *CREDIT_LABELS):
+        value = record.get(field, "")
+        credits[field] = value if isinstance(value, str) else ""
+    legacy_field = LEGACY_CREDIT_FIELDS.get(record.get("source"))
+    if legacy_field and legacy_field not in record:
+        credits[legacy_field], credits["author"] = credits["author"], ""
+    return credits
+
+
+def row(source, id_, title, url, kind="catalog", author="", year=None, snippet="", terms=(),
+        evidence_url="", downloads=None, *, creators=None, contributors=None, associated_names=None,
+        publisher=None, held_by=None):
+    credits = {key: value for key, value in (("creators", creators), ("contributors", contributors),
+               ("associated_names", associated_names), ("publisher", publisher), ("held_by", held_by))
+               if value is not None}
+    matches = sorted(set(terms) & set(tokens(f"{title} {author} {snippet} {' '.join(credits.values())}")))
     return dict(id=f"{source}:{id_}", source=source, title=html.unescape(str(title or "Untitled"))[:500],
                 url=url, kind=kind, author=author[:300], year=year, excerpt=snippet[:650],
-                terms=matches, evidence_url=evidence_url, downloads=downloads)
+                terms=matches, evidence_url=evidence_url, downloads=downloads,
+                **{key: value[:300] for key, value in credits.items()})
 
 
 def extract_year(value):
@@ -296,7 +326,8 @@ def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=Fa
             if type(downloads) is not int or downloads < 0:
                 downloads = None
             results.append(row("archive", id_, item.get("title"), f"https://archive.org/details/{id_}",
-                               kind, str(creator), year, snippet, terms, evidence if snippet else "", downloads))
+                               kind, "", year, snippet, terms, evidence if snippet else "", downloads,
+                               creators=str(creator)))
     if mode != "topic" and selected:
         with ThreadPoolExecutor(max_workers=2) as pool:
             collect(pool.map(try_ocr, (id_ for _, id_, _ in selected)))
@@ -369,7 +400,7 @@ def delpher(query, mode, terms, hint, lo, hi, order="evidence"):
         if mode == "exact" and not exact:
             return None, bool(text)
         return row("delpher", urn, title, url, "exact" if exact else "text" if snippet else "catalog",
-                   publisher, year, snippet, terms, evidence if snippet else ""), bool(text)
+                   "", year, snippet, terms, evidence if snippet else "", publisher=publisher), bool(text)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         checked = list(pool.map(scan, candidates))
@@ -427,11 +458,11 @@ def wellcome(query, mode, terms, hint, lo, hi):
         year = wellcome_year(work.get("production") or [])
         if not in_years(year, lo, hi):
             continue
-        authors = [c.get("agent", {}).get("label", "") for c in work.get("contributors") or []]
-        authors = ", ".join(name for name in authors if name)
+        contributors = [c.get("agent", {}).get("label", "") for c in work.get("contributors") or []]
+        contributors = ", ".join(name for name in contributors if name)
         results.append(row("wellcome", work_id, work.get("title"),
                            f"https://wellcomecollection.org/works/{work_id}",
-                           author=authors, year=year, terms=terms))
+                           contributors=contributors, year=year, terms=terms))
     return results, f"Reviewed the first {len(data['results'])} of {data['totalResults']} catalog matches."
 
 
@@ -463,7 +494,7 @@ def nationalarchives(query, mode, terms, hint, lo, hi):
         details = f"Dates: {dates}" if dates else ""
         results.append(row("nationalarchives", record_id, plain(record.get("title") or ""),
                            f"https://discovery.nationalarchives.gov.uk/details/r/{record_id}",
-                           author=holder, year=year, snippet=details, terms=terms))
+                           held_by=holder, year=year, snippet=details, terms=terms))
     return results, f"Reviewed the first {len(data['records'])} of {data['count']} catalog matches."
 
 
@@ -490,7 +521,7 @@ def smithsonian(query, mode, terms, hint, lo, hi, api_key):
             continue
         names = ", ".join(str(person.get("content", "")) for person in free.get("name") or [])
         results.append(row("smithsonian", record_id, item.get("title"),
-                           f"https://www.si.edu/object/{record_id}", author=names, year=year, terms=terms))
+                           f"https://www.si.edu/object/{record_id}", associated_names=names, year=year, terms=terms))
     return results, f"Reviewed the first {len(response['rows'])} of {response['rowCount']} catalog matches."
 
 
@@ -517,7 +548,7 @@ def europeana(query, mode, terms, hint, lo, hi, api_key):
         creators = item.get("dcCreator") or []
         title = titles[0] if titles else "Untitled"
         results.append(row("europeana", item_id, title, "https://www.europeana.eu/item" + item_id,
-                           author=", ".join(creators[:3]), year=year, terms=terms))
+                           creators=", ".join(creators[:3]), year=year, terms=terms))
     return results, f"Reviewed the first {len(data.get('items', []))} of {data['totalResults']} catalog matches."
 
 
@@ -537,7 +568,7 @@ def cleveland(query, mode, terms, hint, lo, hi):
             url = f"https://openaccess-api.clevelandart.org/api/artworks/{id_}"
         creators = ", ".join(c.get("description", "") for c in item.get("creators") or [])
         description = plain(item.get("wall_description") or item.get("description") or "")[:480]
-        results.append(row("cleveland", id_, item.get("title"), url, author=creators, year=year,
+        results.append(row("cleveland", id_, item.get("title"), url, creators=creators, year=year,
                            snippet=description, terms=terms))
     return results, ""
 

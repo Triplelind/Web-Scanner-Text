@@ -63,7 +63,8 @@ def csv_cell(value):
 def write_results_csv(path, rows):
     """Replace the export only after all rows have been written successfully."""
     target = Path(path).resolve()
-    fields = ("title", "source", "kind", "author", "year", "downloads", "excerpt", "url", "evidence_url")
+    fields = ("title", "source", "kind", "author", "year", "downloads", "excerpt", "url", "evidence_url",
+              *engine.CREDIT_LABELS)
     mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
     name = None
     try:
@@ -73,7 +74,8 @@ def write_results_csv(path, rows):
             writer = csv.writer(out)
             writer.writerow(fields)
             for record in rows:
-                values = dict(record, source=engine.SOURCES[record["source"]][0], kind=KINDS[record["kind"]])
+                values = dict(record, **engine.record_credits(record),
+                              source=engine.SOURCES[record["source"]][0], kind=KINDS[record["kind"]])
                 writer.writerow(csv_cell(values.get(field)) for field in fields)
         if mode is not None:
             os.chmod(name, mode)
@@ -521,7 +523,7 @@ class App:
         for record in src:
             if which != "All evidence" and KINDS[record["kind"]] != which:
                 continue
-            fields = (record["title"], record["author"], engine.SOURCES[record["source"]][0],
+            fields = (record["title"], *engine.record_credits(record).values(), engine.SOURCES[record["source"]][0],
                       record["excerpt"], str(record["year"]) if record["year"] is not None else "")
             if not query or any(query in unicodedata.normalize("NFKC", value).casefold() for value in fields):
                 self.rows.append(record)
@@ -565,14 +567,22 @@ class App:
             detail += " • " + engine.LANGUAGES[r["language"]]
         if r["kind"] == "translated":
             detail += "\nThe translated phrase was found. It does not establish the original English wording."
-        if r["author"]:
-            detail += f" • {r['author']}"
+        if r["kind"] in {"exact", "translated"}:
+            detail += "\nMatching ignores case, punctuation and spacing. Verify the text against the source."
+        elif r["kind"] == "text":
+            detail += "\nRelated excerpt: search terms overlap, but the context may differ."
+        elif r["kind"] == "catalog":
+            detail += "\nThis is a catalog lead. Its document text was not confirmed."
+        credits = engine.record_credits(r)
+        if credits["author"]:
+            detail += f"\nAuthor: {credits['author']}"
+        for field, label in engine.CREDIT_LABELS.items():
+            if credits[field]:
+                detail += f"\n{label}: {credits[field]}"
         if r.get("downloads") is not None:
             detail += f"\n{r['downloads']} Internet Archive downloads (not a reader count)"
         if r["excerpt"]:
             detail += "\n\n" + r["excerpt"]
-        elif r["kind"] == "catalog":
-            detail += "\n\nThis is a catalog lead. Its document text was not confirmed."
         if r["terms"]:
             detail += "\n\nMatched terms: " + ", ".join(r["terms"])
         self.set_details(detail + report)
@@ -604,7 +614,9 @@ class App:
             self.translate.set(False)
         self.update_mode()
         self.text.delete("1.0", "end")
-        description = f"{r['title']} {r['author']}".strip()
+        credits = engine.record_credits(r)
+        description = " ".join(part for part in (r["title"], credits["author"], credits["creators"],
+                                                   credits["contributors"], credits["associated_names"]) if part)
         if r["kind"] != "catalog" and r["excerpt"]:
             description = r["excerpt"]
         self.text.insert("1.0", description)
