@@ -45,10 +45,24 @@ def run():
         root.deiconify()
         root.geometry("965x815")
         root.update()
+        deadline = time.monotonic() + 1
+        while root.winfo_height() != 815 and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.01)
+        compact_window_height = root.winfo_height()
         compact_details_height = finder.details.winfo_height()
         root.geometry("965x915")
         root.update()
-        assert finder.details.winfo_height() > compact_details_height
+        # Hosted desktops may constrain or defer the requested window size.
+        deadline = time.monotonic() + 1
+        while root.winfo_height() <= compact_window_height and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.01)
+        if root.winfo_height() > compact_window_height:
+            assert finder.details.winfo_height() > compact_details_height, (
+                f"Window: {compact_window_height} -> {root.winfo_height()}; "
+                f"details: {compact_details_height} -> {finder.details.winfo_height()}"
+            )
         root.geometry("965x815")
         root.update()
         button = finder.search_button
