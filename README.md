@@ -23,7 +23,13 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 - **Collection search** also surfaces catalog records, including museum objects. A catalog record does not verify that the document contains the search text.
 - **To year** defaults to **1899**. Leave the start year blank for all earlier dates reported by the collection. With a year bound set, undated records are excluded. Clear both fields to include undated records. A record's date may be its edition or object creation date, separate from the age of its subject.
 - **Archive journals only** restricts Internet Archive to its journals collection. **Fewest downloads** puts records with known Internet Archive download counts first and orders them from lowest to highest. Download counts are not reader counts.
-- Select a result to inspect the excerpt, open the original collection record or public OCR, or save it. Export the records currently displayed as a CSV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e8240c290ea319281ad73c0d881f2525970907dea9a2ac00d09997c0f051ecc0 -->
+
+- Select a result to inspect the excerpt, open the original collection record or public OCR, or save it. Export the records currently displayed as a CSV. New CSV files are private to your user on Unix; existing files keep their permissions.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

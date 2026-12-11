@@ -116,6 +116,12 @@ def run():
         with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "results.csv")):
             finder.export_csv()
         assert "Exact wording" in (data_dir / "results.csv").read_text()
+        with patch.object(app.filedialog, "asksaveasfilename", return_value=str(data_dir / "results.csv")):
+            with patch.object(app, "write_results_csv", side_effect=UnicodeError("bad text")):
+                with patch.object(app.messagebox, "showerror") as error:
+                    finder.export_csv()
+                    error.assert_called_once()
+        assert "Exact wording" in (data_dir / "results.csv").read_text()
         next_result = row("archive", "historic", "Another chronicle", "https://archive.org/details/historic",
                           "exact", year=1667, snippet="a fire in London")
         with patch.object(app.engine, "continue_archive", return_value={

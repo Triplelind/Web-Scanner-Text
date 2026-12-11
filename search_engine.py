@@ -648,7 +648,7 @@ def search(payload, api_keys=None):
                 else:
                     note = "Collection did not return a usable response. Try again later."
                 reports[source] = dict(status="unavailable", count=0, note=note)
-            except (OSError, ValueError, KeyError, TypeError, ET.ParseError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ET.ParseError):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
     return dict(results=order_results(results.values(), order), sources=[dict(id=s, **reports[s]) for s in sources],
                 terms=terms, language=language, translated_query=query if translate else "",

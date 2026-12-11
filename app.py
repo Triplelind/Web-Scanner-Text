@@ -2,7 +2,10 @@
 
 import csv
 import json
+import os
 import queue
+import stat
+import tempfile
 import threading
 import tkinter as tk
 import webbrowser
@@ -37,6 +40,32 @@ def csv_cell(value):
     if isinstance(value, str) and (value.startswith(("\r", "\n", "\t")) or value.lstrip().startswith(("=", "+", "@", "-"))):
         return "'" + value
     return value
+
+
+def write_results_csv(path, rows):
+    """Replace the export only after all rows have been written successfully."""
+    target = Path(path).resolve()
+    fields = ("title", "source", "kind", "author", "year", "downloads", "excerpt", "url", "evidence_url")
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="", delete=False,
+                                         dir=target.parent, prefix=".book_finder_", suffix=".tmp") as out:
+            name = out.name
+            writer = csv.writer(out)
+            writer.writerow(fields)
+            for record in rows:
+                values = dict(record, source=engine.SOURCES[record["source"]][0], kind=KINDS[record["kind"]])
+                writer.writerow(csv_cell(values.get(field)) for field in fields)
+        if mode is not None:
+            os.chmod(name, mode)
+        os.replace(name, target)
+    finally:
+        if name is not None:
+            try:
+                os.unlink(name)
+            except FileNotFoundError:
+                pass
 
 
 class ApiKeysWindow(tk.Toplevel):
@@ -567,15 +596,9 @@ class App:
         path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV file", "*.csv")])
         if not path:
             return
-        fields = ("title", "source", "kind", "author", "year", "downloads", "excerpt", "url", "evidence_url")
         try:
-            with open(path, "w", encoding="utf-8-sig", newline="") as out:
-                writer = csv.writer(out)
-                writer.writerow(fields)
-                for r in self.rows:
-                    record = dict(r, source=engine.SOURCES[r["source"]][0], kind=KINDS[r["kind"]])
-                    writer.writerow(csv_cell(record.get(f)) for f in fields)
-        except OSError as exc:
+            write_results_csv(path, self.rows)
+        except (OSError, UnicodeError, csv.Error) as exc:
             messagebox.showerror("Export failed", str(exc))
             return
         self.status.set(f"Exported {len(self.rows)} records.")

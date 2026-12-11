@@ -110,6 +110,15 @@ class SearchTests(unittest.TestCase):
             data = engine.search(self.payload(mode="topic", sources=["archive"], order="rare", journals_only=True))
         self.assertEqual([r["downloads"] for r in data["results"]], [0, 9, None])
 
+    def test_malformed_collection_response_does_not_discard_other_results(self):
+        record = engine.row("cleveland", 1, "Historical diary", "https://example.org/diary")
+        malformed = {"results": [{"id": "jqt847gp", "production": [None]}], "totalResults": 1}
+        with patch.object(engine, "get_json", return_value=malformed):
+            with patch.dict(engine.PROVIDERS, cleveland=lambda *args: ([record], "")):
+                data = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome", "cleveland"]))
+        self.assertEqual([source["status"] for source in data["sources"]], ["unavailable", "ok"])
+        self.assertEqual([r["title"] for r in data["results"]], ["Historical diary"])
+
     def test_provider_read_retries_one_transient_timeout(self):
         with patch.object(engine, "urlopen", side_effect=[TimeoutError(), io.BytesIO(b"ok")]) as open_url:
             with patch.object(engine.time, "sleep"):
