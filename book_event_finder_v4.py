@@ -16,6 +16,8 @@ Run:  python book_event_finder_v4.py
 
 import csv
 import json
+import os
+import tempfile
 import re
 import threading
 import time
@@ -26,6 +28,7 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import tkinter as tk
+
 from tkinter import ttk, filedialog, messagebox
 
 USER_AGENT = "BookEventFinder/4.0 (personal research tool)"
@@ -76,6 +79,32 @@ def save_json(path, data):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+
+
+def save_key_config(changes):
+    """Update the key file without losing keys saved by another interface."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as file:
+            saved = json.load(file)
+    except FileNotFoundError:
+        saved = {}
+    if not isinstance(saved, dict):
+        raise ValueError("The API key file must contain a JSON object.")
+    saved.update(changes)
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".api_keys_", suffix=".tmp", dir=CONFIG_PATH.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(saved, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, CONFIG_PATH)
+    finally:
+        try:
+            os.unlink(name)
+        except FileNotFoundError:
+            pass
+    return saved
 
 
 API_KEYS = load_keys()
@@ -448,13 +477,13 @@ class KeysWindow(tk.Toplevel):
         ttk.Button(btns, text="Save", command=self.save).pack(side="right", padx=6)
 
     def save(self):
-        for key_name, var in self.vars.items():
-            API_KEYS[key_name] = var.get().strip()
+        changes = {key_name: var.get().strip() for key_name, var in self.vars.items()}
         try:
-            save_json(CONFIG_PATH, API_KEYS)
-        except OSError as e:
+            saved = save_key_config(changes)
+        except (OSError, ValueError, UnicodeError) as e:
             messagebox.showerror("Save failed", f"Could not write the key file:\n{e}", parent=self)
             return
+        API_KEYS.update(saved)
         self.on_saved()
         self.destroy()
 

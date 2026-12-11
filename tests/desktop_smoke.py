@@ -19,7 +19,7 @@ def run():
         result = row("wikisource", 1, "The Chronicle", "https://example.org/1",
                      "exact", year=1666, snippet="a fire in London")
 
-        def search(payload):
+        def search(payload, api_keys=None):
             assert payload["mode"] == "exact" and payload["to_year"] == 1899
             assert payload["sources"] == ["archive", "delpher"]
             return {"results": [result], "sources": [{"id": "wikisource", "status": "ok", "note": "", "count": 1},
@@ -36,6 +36,51 @@ def run():
         assert button.winfo_ismapped()
         assert button.winfo_rooty() + button.winfo_height() <= root.winfo_rooty() + root.winfo_height()
         root.withdraw()
+        finder.mode.set("topic")
+        finder.update_mode()
+        assert finder.checks["smithsonian"].instate(["disabled"])
+        assert finder.checks["europeana"].instate(["disabled"])
+        finder.open_api_keys()
+        dialog = finder.key_window
+        assert all(entry.cget("show") == "*" for entry in dialog.entries)
+        with patch.object(app.webbrowser, "open") as open_link:
+            dialog.get_key_buttons["smithsonian"].invoke()
+            open_link.assert_called_once_with("https://api.data.gov/signup/")
+        with patch.object(app.webbrowser, "open") as open_link:
+            dialog.get_key_buttons["europeana"].invoke()
+            open_link.assert_called_once_with("https://apis.europeana.eu/en/getting-started/registration")
+        dialog.vars["smithsonian"].set("  test-key  ")
+        dialog.save()
+        assert finder.has_api_key("smithsonian") and finder.choices["smithsonian"].get()
+        assert not finder.checks["smithsonian"].instate(["disabled"])
+        captured = {}
+        def keyed_search(payload, api_keys=None):
+            captured.update(payload=payload, keys=api_keys)
+            return {"results": [], "sources": [{"id": "smithsonian", "status": "ok", "note": "", "count": 0}]}
+        finder.run_search = keyed_search
+        finder.text.insert("1.0", "diary")
+        finder.start()
+        deadline = time.monotonic() + 5
+        while finder.busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.015)
+        assert "smithsonian" in captured["payload"]["sources"]
+        assert captured["keys"]["smithsonian"] == "test-key"
+        finder.text.delete("1.0", "end")
+        finder.run_search = search
+        finder.open_api_keys()
+        dialog = finder.key_window
+        dialog.vars["europeana"].set("bad key")
+        with patch.object(app.messagebox, "showerror") as error:
+            dialog.save()
+            error.assert_called_once()
+        assert not finder.has_api_key("europeana")
+        dialog.vars["smithsonian"].set("")
+        dialog.vars["europeana"].set("")
+        dialog.save()
+        assert not finder.has_api_key("smithsonian") and finder.checks["smithsonian"].instate(["disabled"])
+        finder.mode.set("exact")
+        finder.update_mode()
         assert finder.choices["wellcome"].get()
         assert finder.checks["wellcome"].instate(["disabled"])
         finder.mode.set("topic")
@@ -77,7 +122,17 @@ def run():
         finder.table.selection_set("0")
         finder.toggle_save()
         assert finder.read_saved() == []
+        app.api_keys.save_keys(finder.keys_path, {"europeana": "saved-key"})
         finder.close()
+
+        root = tk.Tk()
+        root.withdraw()
+        reopened = app.App(root, data_dir=data_dir, run_search=search)
+        reopened.mode.set("topic")
+        reopened.update_mode()
+        assert reopened.choices["europeana"].get()
+        assert not reopened.checks["europeana"].instate(["disabled"])
+        reopened.close()
 
         root = tk.Tk()
         root.withdraw()

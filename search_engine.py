@@ -13,12 +13,17 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from api_keys import KEY_INFO
+
 SOURCES = {
     "archive": ("Internet Archive", "Public OCR and catalog"),
     "delpher": ("Delpher newspapers", "Historical article OCR"),
     "wikisource": ("Wikisource", "Document text"),
     "openlibrary": ("Open Library", "Book catalog"),
     "wellcome": ("Wellcome Collection", "Library and archive catalog"),
+    "nationalarchives": ("UK National Archives", "Archive catalog"),
+    "smithsonian": ("Smithsonian", "Museum and library catalog"),
+    "europeana": ("Europeana", "European heritage catalog"),
     "cleveland": ("Cleveland Museum of Art", "Museum catalog"),
 }
 LANGUAGES = {
@@ -111,6 +116,7 @@ def read(url, cap, timeout=5):
                 raise ValueError("Provider response exceeds size limit")
             return data
         except HTTPError as exc:
+            exc.close()
             if attempt or exc.code not in (500, 502, 503, 504) or exc.headers.get("Retry-After"):
                 raise
         except (URLError, TimeoutError, ConnectionError):
@@ -387,6 +393,92 @@ def wellcome(query, mode, terms, hint, lo, hi):
     return results, f"Reviewed the first {len(data['results'])} of {data['totalResults']} catalog matches."
 
 
+
+def catalog_query(query, mode, terms, hint):
+    return hint or (query if mode == "topic" else " ".join(terms[:3]))
+
+
+def nationalarchives(query, mode, terms, hint, lo, hi):
+    """Search Discovery catalog descriptions, including other UK archives."""
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    data = get_json("https://discovery.nationalarchives.gov.uk/API/search/records", {
+        "sps.searchQuery": lookup, "sps.resultsPageSize": 50,
+    })
+    results = []
+    for record in data["records"]:
+        record_id = record.get("id", "")
+        if not isinstance(record_id, str) or not re.fullmatch(r"[A-Za-z0-9-]+", record_id):
+            continue
+        # Discovery's start date is the beginning of the record's date range.
+        year = extract_year(record.get("startDate") or record.get("coveringDates"))
+        if not in_years(year, lo, hi):
+            continue
+        holders = record.get("heldBy") or []
+        holder = ", ".join(str(name) for name in holders[:3]) if isinstance(holders, list) else str(holders)
+        dates = str(record.get("coveringDates") or "")
+        details = f"Dates: {dates}" if dates else ""
+        results.append(row("nationalarchives", record_id, plain(record.get("title") or ""),
+                           f"https://discovery.nationalarchives.gov.uk/details/r/{record_id}",
+                           author=holder, year=year, snippet=details, terms=terms))
+    return results, f"Reviewed the first {len(data['records'])} of {data['count']} catalog matches."
+
+
+def smithsonian(query, mode, terms, hint, lo, hi, api_key):
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    data = get_json("https://api.si.edu/openaccess/api/v1.0/search", {
+        "q": " ".join(tokens(lookup)), "rows": 50, "api_key": api_key,
+    })
+    response = data["response"]
+    results = []
+    for item in response["rows"]:
+        content = item.get("content") or {}
+        free = content.get("freetext") or {}
+        descriptive = content.get("descriptiveNonRepeating") or {}
+        record_id = descriptive.get("record_ID", "")
+        if not isinstance(record_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", record_id):
+            continue
+        years = {int(year) for date in free.get("date") or []
+                 for year in YEAR.findall(str(date.get("content", "")))}
+        year = next(iter(years)) if len(years) == 1 else None
+        if not in_years(year, lo, hi):
+            continue
+        names = ", ".join(str(person.get("content", "")) for person in free.get("name") or [])
+        results.append(row("smithsonian", record_id, item.get("title"),
+                           f"https://www.si.edu/object/{record_id}", author=names, year=year, terms=terms))
+    return results, f"Reviewed the first {len(response['rows'])} of {response['rowCount']} catalog matches."
+
+
+def europeana(query, mode, terms, hint, lo, hi, api_key):
+    lookup = catalog_query(query, mode, terms, hint)
+    if not lookup:
+        return [], ""
+    params = {"query": " ".join(tokens(lookup)), "rows": 50, "wskey": api_key}
+    if lo is not None or hi is not None:
+        params["qf"] = f"YEAR:[{lo if lo is not None else '*'} TO {hi if hi is not None else '*'}]"
+    data = get_json("https://api.europeana.eu/record/v2/search.json", params)
+    if not data.get("success"):
+        raise ValueError("Europeana did not accept the request")
+    results = []
+    for item in data.get("items", []):
+        item_id = item.get("id", "")
+        if not isinstance(item_id, str) or not re.fullmatch(r"/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", item_id):
+            continue
+        years = {int(year) for date in item.get("year") or [] for year in YEAR.findall(str(date))}
+        year = next(iter(years)) if len(years) == 1 else None
+        if not in_years(year, lo, hi):
+            continue
+        titles = item.get("title") or []
+        creators = item.get("dcCreator") or []
+        title = titles[0] if titles else "Untitled"
+        results.append(row("europeana", item_id, title, "https://www.europeana.eu/item" + item_id,
+                           author=", ".join(creators[:3]), year=year, terms=terms))
+    return results, f"Reviewed the first {len(data.get('items', []))} of {data['totalResults']} catalog matches."
+
+
 def cleveland(query, mode, terms, hint, lo, hi):
     lookup = hint or (query if mode == "topic" else " ".join(terms[:2]))
     if not lookup:
@@ -409,7 +501,8 @@ def cleveland(query, mode, terms, hint, lo, hi):
 
 
 PROVIDERS = dict(wikisource=wikisource, archive=archive, delpher=delpher,
-                 openlibrary=openlibrary, wellcome=wellcome, cleveland=cleveland)
+                 openlibrary=openlibrary, wellcome=wellcome, nationalarchives=nationalarchives,
+                 smithsonian=smithsonian, europeana=europeana, cleveland=cleveland)
 
 
 def validate(payload):
@@ -471,8 +564,13 @@ def translated_text(value, language):
         raise ValueError("Translation unavailable. Try again later or turn translation off to search the text as entered.") from exc
 
 
-def search(payload):
+def search(payload, api_keys=None):
     query, mode, sources, hint, lo, hi, language, translate, order, journals_only = validate(payload)
+    api_keys = api_keys or {}
+    missing = [SOURCES[source][0] for source in sources if source in KEY_INFO
+               and (not isinstance(api_keys.get(source), str) or not api_keys[source].strip())]
+    if missing:
+        raise ValueError("Add an API key for: " + ", ".join(missing) + ".")
     if translate:
         query = translated_text(query, language)
         # A proper title often has a different name in the target language.
@@ -485,7 +583,8 @@ def search(payload):
             pool.submit(PROVIDERS[source], query, mode, terms, hint, lo, hi,
                         **({"language": language} if source == "wikisource" else
                            {"order": order, "journals_only": journals_only} if source == "archive" else
-                           {"order": order} if source == "delpher" else {})): source
+                           {"order": order} if source == "delpher" else
+                           {"api_key": api_keys[source].strip()} if source in KEY_INFO else {})): source
             for source in sources
         }
         for future in as_completed(futures):
@@ -506,6 +605,10 @@ def search(payload):
                     if current is None or (weight(item), len(item["terms"])) > (weight(current), len(current["terms"])):
                         results[item["id"]] = item
                 reports[source] = dict(status="ok", count=len(rows), note=note)
+            except HTTPError as exc:
+                exc.close()
+                note = "Check the API key in settings." if source in KEY_INFO and exc.code in (401, 403) else "Collection did not return a usable response. Try again later."
+                reports[source] = dict(status="unavailable", count=0, note=note)
             except (OSError, ValueError, KeyError, TypeError, ET.ParseError):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
     return dict(results=order_results(results.values(), order), sources=[dict(id=s, **reports[s]) for s in sources],

@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from urllib.parse import urlsplit
 
+import api_keys
 import search_engine as engine
 
 BG, PANEL, FIELD = "#121917", "#1b2520", "#26332b"
@@ -38,10 +39,70 @@ def csv_cell(value):
     return value
 
 
+class ApiKeysWindow(tk.Toplevel):
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.title("API keys")
+        self.transient(app.root)
+        self.app = app
+        self.vars = {}
+        self.entries = []
+        self.get_key_buttons = {}
+        panel = ttk.Frame(self, padding=16)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="Paste a key for each collection you want to use.", wraplength=520).grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        for index, (source, (label, url)) in enumerate(api_keys.KEY_INFO.items(), start=1):
+            ttk.Label(panel, text=label).grid(row=index, column=0, sticky="w", padx=(0, 8), pady=4)
+            current = app.api_keys.get(source, "")
+            self.vars[source] = tk.StringVar(value=current if isinstance(current, str) else "")
+            entry = ttk.Entry(panel, textvariable=self.vars[source], width=40, show="*")
+            entry.grid(row=index, column=1, sticky="ew", pady=4)
+            self.entries.append(entry)
+            button = ttk.Button(panel, text="Get key", command=lambda link=url: webbrowser.open(link))
+            button.grid(row=index, column=2, padx=(8, 0))
+            self.get_key_buttons[source] = button
+        panel.columnconfigure(1, weight=1)
+        self.show_keys = tk.BooleanVar(value=False)
+        ttk.Checkbutton(panel, text="Show keys", variable=self.show_keys, command=self.toggle_visibility).grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=6)
+        ttk.Label(panel, text="Keys are saved on this computer. Clear a field to remove a key.",
+                  wraplength=520).grid(row=4, column=0, columnspan=3, sticky="w")
+        buttons = ttk.Frame(panel)
+        buttons.grid(row=5, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(buttons, text="Save keys", command=self.save).pack(side="right", padx=6)
+
+    def toggle_visibility(self):
+        for entry in self.entries:
+            entry.configure(show="" if self.show_keys.get() else "*")
+
+    def save(self):
+        changes = {source: value.get().strip() for source, value in self.vars.items()}
+        if any(any(char.isspace() for char in value) for value in changes.values()):
+            messagebox.showerror("Could not save keys", "API keys cannot contain spaces or line breaks.", parent=self)
+            return
+        try:
+            saved = api_keys.save_keys(self.app.keys_path, changes)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Could not save keys", str(exc), parent=self)
+            return
+        self.app.update_api_keys(saved)
+        self.destroy()
+
+
 class App:
     def __init__(self, root, data_dir=DATA, run_search=engine.search):
         self.root, self.run_search = root, run_search
         self.saved_path = data_dir / "research_list.json"
+        self.keys_path = data_dir / "api_keys.json"
+        self.api_keys = {}
+        self.key_error = None
+        self.key_window = None
+        try:
+            self.api_keys = api_keys.load_keys(self.keys_path)
+        except (OSError, ValueError) as exc:
+            self.key_error = str(exc)
         root.title("Book & Archive Finder")
         root.geometry("1230x880")
         root.minsize(965, 815)
@@ -63,7 +124,9 @@ class App:
         self.summary = tk.StringVar()
         self.filter = tk.StringVar(value="All evidence")
         self.show_saved = tk.BooleanVar()
-        self.choices = {key: tk.BooleanVar(value=key != "wikisource") for key in engine.SOURCES}
+        self.choices = {key: tk.BooleanVar(value=key != "wikisource" and
+                                           (key not in api_keys.KEY_INFO or self.has_api_key(key)))
+                        for key in engine.SOURCES}
         self.report = ""
         self.style()
         self.build()
@@ -163,6 +226,7 @@ class App:
         for key, (label, _) in engine.SOURCES.items():
             self.checks[key] = ttk.Checkbutton(left, text=label, variable=self.choices[key])
             self.checks[key].pack(anchor="w")
+        ttk.Button(left, text="API keys…", command=self.open_api_keys).pack(anchor="w", pady=(4, 0))
         ttk.Checkbutton(left, text="Archive journals only",
                         variable=self.journals_only).pack(anchor="w")
         self.search_button = ttk.Button(left, text="Search collections", style="Primary.TButton", command=self.start)
@@ -236,7 +300,33 @@ class App:
         self.hint_entry.state(["disabled"] if mode == "topic" else ["!disabled"])
         self.translate_control.state(["disabled"] if self.language.get() == "English" else ["!disabled"])
         for key, widget in self.checks.items():
-            widget.state(["disabled"] if mode == "exact" and key not in engine.TEXT_SOURCES else ["!disabled"])
+            missing = key in api_keys.KEY_INFO and not self.has_api_key(key)
+            widget.configure(text=engine.SOURCES[key][0] + (" (add API key)" if missing else ""))
+            disabled = missing or (mode == "exact" and key not in engine.TEXT_SOURCES)
+            widget.state(["disabled"] if disabled else ["!disabled"])
+
+    def has_api_key(self, source):
+        value = self.api_keys.get(source, "")
+        return isinstance(value, str) and bool(value.strip())
+
+    def open_api_keys(self):
+        if self.key_error:
+            messagebox.showerror("Could not read API keys", f"{self.key_error}\nFile: {self.keys_path}", parent=self.root)
+            return
+        if self.key_window is not None and self.key_window.winfo_exists():
+            self.key_window.lift()
+            return
+        self.key_window = ApiKeysWindow(self)
+
+    def update_api_keys(self, saved):
+        previous = {source: self.has_api_key(source) for source in api_keys.KEY_INFO}
+        self.api_keys = saved
+        for source in api_keys.KEY_INFO:
+            available = self.has_api_key(source)
+            if available != previous[source]:
+                self.choices[source].set(available)
+        self.update_mode()
+        self.status.set("API keys saved.")
 
     def load_example(self):
         self.text.delete("1.0", "end")
@@ -280,11 +370,12 @@ class App:
         self.next_button.state(["disabled"])
         self.search_button.state(["disabled"])
         self.progress.start()
-        threading.Thread(target=self.lookup, args=(action, payload, append), daemon=True).start()
+        threading.Thread(target=self.lookup, args=(action, payload, append, dict(self.api_keys)), daemon=True).start()
 
-    def lookup(self, action, payload, append):
+    def lookup(self, action, payload, append, keys):
         try:
-            self.inbox.put((action(payload), None, append))
+            result = action(payload) if append else action(payload, api_keys=keys)
+            self.inbox.put((result, None, append))
         except ValueError as exc:
             self.inbox.put((None, str(exc), append))
         except Exception as exc:

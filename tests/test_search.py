@@ -1,4 +1,5 @@
 import io
+from urllib.error import HTTPError
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -161,6 +162,51 @@ class SearchTests(unittest.TestCase):
         with patch.object(engine, "get_json", side_effect=TimeoutError):
             result = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome"]))
         self.assertEqual(result["sources"][0]["status"], "unavailable")
+
+    def test_national_archives_finds_dated_catalog_record(self):
+        data = {"count": 1, "records": [{"id": "N13894571", "title": "Gray, Methodist, religious diary",
+                "coveringDates": "1793-1819", "startDate": "01/01/1793", "heldBy": ["Cambridge University Library"]}]}
+        with patch.object(engine, "get_json", return_value=data):
+            result = engine.search(self.payload(query="religious diary", mode="topic", sources=["nationalarchives"], to_year=1899))
+        self.assertEqual(result["results"][0]["year"], 1793)
+        self.assertEqual(result["results"][0]["kind"], "catalog")
+        self.assertEqual(result["results"][0]["url"], "https://discovery.nationalarchives.gov.uk/details/r/N13894571")
+        self.assertIn("1793-1819", result["results"][0]["excerpt"])
+
+    def test_smithsonian_uses_record_id_and_never_includes_key_in_result(self):
+        data = {"response": {"rowCount": 2, "rows": [
+            {"title": "A diary", "id": "internal-id", "content": {
+                "freetext": {"date": [{"content": "1871 07 07"}], "name": [{"content": "Henry"}]},
+                "descriptiveNonRepeating": {"record_ID": "nmah_529525"}}},
+            {"title": "Undated", "content": {"descriptiveNonRepeating": {"record_ID": "other"}}},
+        ]}}
+        with patch.object(engine, "get_json", return_value=data) as request:
+            result = engine.search(self.payload(query="diary", mode="topic", sources=["smithsonian"], to_year=1899),
+                                   api_keys={"smithsonian": "secret-value"})
+        self.assertEqual(request.call_args.args[1]["api_key"], "secret-value")
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["results"][0]["url"], "https://www.si.edu/object/nmah_529525")
+        self.assertNotIn("secret-value", str(result))
+
+    def test_europeana_filters_years_and_removes_api_key_from_links(self):
+        data = {"success": True, "totalResults": 1, "items": [{"id": "/317/abc", "title": ["Journal"],
+                "dcCreator": ["A writer"], "year": ["1781"], "guid": "https://example.org/?key=secret-value"}]}
+        with patch.object(engine, "get_json", return_value=data) as request:
+            result = engine.search(self.payload(query="diary", mode="topic", sources=["europeana"], to_year=1899),
+                                   api_keys={"europeana": "secret-value"})
+        self.assertEqual(request.call_args.args[1]["qf"], "YEAR:[* TO 1899]")
+        self.assertEqual(result["results"][0]["url"], "https://www.europeana.eu/item/317/abc")
+        self.assertNotIn("secret-value", str(result))
+
+    def test_missing_and_rejected_keys_are_reported_without_exposing_secrets(self):
+        payload = self.payload(query="diary", mode="topic", sources=["smithsonian"])
+        with self.assertRaisesRegex(ValueError, "Add an API key"):
+            engine.search(payload)
+        with patch.object(engine, "get_json", side_effect=HTTPError("https://example.org/?key=secret-value", 403, "no", {}, None)):
+            result = engine.search(payload, api_keys={"smithsonian": "secret-value"})
+        self.assertEqual(result["sources"][0]["status"], "unavailable")
+        self.assertIn("API key", result["sources"][0]["note"])
+        self.assertNotIn("secret-value", str(result))
 
     def test_year_cutoff_does_not_label_undated_records_as_old(self):
         self.assertFalse(engine.in_years(None, None, 1899))

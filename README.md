@@ -25,7 +25,19 @@ Use `python app.py` if that is how you launch Python 3. Internet access is requi
 - **Archive journals only** restricts Internet Archive to its journals collection. **Fewest downloads** puts records with known Internet Archive download counts first and orders them from lowest to highest. Download counts are not reader counts.
 - Select a result to inspect the excerpt, open the original collection record or public OCR, or save it. Export the records currently displayed as a CSV.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:38c4169516d6482f314ce7fcf518f070f79984721328dea418f67a79f6dd76ad -->
+
+### API keys
+
+Open **API keys** in the search panel. Use **Get key** beside Smithsonian or Europeana to open the provider's registration page, then paste the key and select **Save keys**. The collection is selected once its key is saved. Blank fields disable that collection; clearing a field removes its key. Smithsonian and Europeana return catalog leads in collection and related searches.
+
+Keys are stored unencrypted in `~/BookEventFinder/api_keys.json` on your computer, alongside keys from older versions. The application preserves the older keys when saving. On Unix, the updated key file is created with permissions for the current user only. A provider may reject an invalid key or rate-limit requests; check the collection report after a search.
+
 ### Search in another language
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Choose a search language, then leave **Translate English via MyMemory** checked to translate your English query. In that mode your text and optional hint are sent to MyMemory; keep each input within 500 UTF-8 bytes. Turn it off to search using text as entered. The selected language also chooses the Wikisource edition. Other providers receive the translated query, but their records do not always report a document language. **Translated wording** verifies the translated words in a source. It does not verify the English original.
 
@@ -62,7 +74,15 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 - [Open Library](https://openlibrary.org/dev/docs/api/search), [Wellcome Collection](https://developers.wellcomecollection.org/api/catalogue), and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads. Wellcome searches the first 50 matching works and displays an unambiguous production year when available. When a year filter is active, records without one unambiguous year are omitted; clear the year fields to include them.
 
 <!-- /coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e91094ec9498658b8735732bc0ae62f38ae6a086e87b722dc80d3fddf794ca42 -->
+
+- [UK National Archives Discovery](https://discovery.nationalarchives.gov.uk/): catalog descriptions from UK archives, with links to the holding institution's records.
+- [Smithsonian Open Access](https://www.si.edu/openaccess) and [Europeana](https://apis.europeana.eu/): museum, library and archive catalog leads. These two sources require their own free API keys.
 - [MyMemory](https://mymemory.translated.net/doc/spec.php): optional translation, subject to provider quotas and availability.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane.
 
