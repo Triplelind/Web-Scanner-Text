@@ -433,8 +433,11 @@ def openlibrary(query, mode, terms, hint, lo, hi):
     lookup = hint or (query if mode == "topic" else " ".join(terms[:3]))
     if not lookup:
         return [], ""
+    search = " ".join(tokens(lookup))
+    if lo is not None or hi is not None:
+        search += f" first_publish_year:[{lo if lo is not None else '*'} TO {hi if hi is not None else '*'}]"
     data = get_json("https://openlibrary.org/search.json", {
-        "q": " ".join(tokens(lookup)), "limit": LIMIT,
+        "q": search, "limit": LIMIT,
         "fields": "key,title,author_name,first_publish_year",
     })
     results = []
@@ -444,7 +447,11 @@ def openlibrary(query, mode, terms, hint, lo, hi):
         if re.fullmatch(r"/works/OL\d+W", key) and in_years(year, lo, hi):
             results.append(row("openlibrary", key, item.get("title"), "https://openlibrary.org" + key,
                                author=", ".join(item.get("author_name") or []), year=year, terms=terms))
-    return results, ""
+    count = data.get("numFound")
+    note = f"Reviewed the first {len(data['docs'])} of {count} catalog matches." if type(count) is int and count >= 0 else (
+        f"Reviewed the first {len(data['docs'])} returned catalog records."
+    )
+    return results, note
 
 
 def wellcome_year(production):

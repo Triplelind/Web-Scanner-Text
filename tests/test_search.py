@@ -99,6 +99,26 @@ class SearchTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 engine.validate(self.payload(**change))
 
+    def test_openlibrary_filters_years_before_the_provider_result_limit(self):
+        records = {"numFound": 62, "docs": [
+            {"key": "/works/OL1W", "title": "A diary", "first_publish_year": 1820},
+            {"key": "/works/OL2W", "title": "Undated"},
+            {"key": "/works/OL3W", "title": "Modern", "first_publish_year": 2020},
+        ]}
+        with patch.object(engine, "get_json", return_value=records) as fetch:
+            response = engine.search(self.payload(mode="topic", query="religious diary", sources=["openlibrary"],
+                                                  from_year=1700, to_year=1899))
+        self.assertEqual(fetch.call_args.args[1]["q"], "religious diary first_publish_year:[1700 TO 1899]")
+        self.assertEqual([r["title"] for r in response["results"]], ["A diary"])
+        self.assertIn("first 3 of 62", response["sources"][0]["note"])
+
+    def test_openlibrary_unbounded_search_keeps_undated_records(self):
+        records = {"numFound": 1, "docs": [{"key": "/works/OL1W", "title": "Undated"}]}
+        with patch.object(engine, "get_json", return_value=records) as fetch:
+            response = engine.search(self.payload(mode="topic", query="diary", sources=["openlibrary"]))
+        self.assertEqual(fetch.call_args.args[1]["q"], "diary")
+        self.assertEqual([r["title"] for r in response["results"]], ["Undated"])
+
     def test_exact_result_preserves_the_complete_phrase_at_the_excerpt_limit(self):
         match = "fire" + "." * 640 + "London"
         candidates = ([{"identifier": "visible"}], 1)

@@ -221,7 +221,13 @@ Choose a search language, then leave **Translate English via MyMemory** checked 
 
 <!-- coderabbit-ai-generated-section:v1:4091c4d7146d879edeb5597841683db0d8c6a1ad3f65d7cb42184af4b7ba5dce -->
 
-- [Open Library](https://openlibrary.org/dev/docs/api/search), [Wellcome Collection](https://developers.wellcomecollection.org/api/catalogue), and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads. Wellcome searches the first 50 matching works and displays an unambiguous production year when available. When a year filter is active, records without one unambiguous year are omitted; clear the year fields to include them.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:071cc6b93a2bd2d61fbb618427034bb05cc8dc25715308543c7973c7a139c3be -->
+
+- [Open Library](https://openlibrary.org/dev/docs/api/search), [Wellcome Collection](https://developers.wellcomecollection.org/api/catalogue), and the [Cleveland Museum of Art](https://openaccess-api.clevelandart.org/): catalog leads. Wellcome searches the first 50 matching works and displays an unambiguous production year when available. When a year filter is active, records without one unambiguous year are omitted; clear the year fields to include them. Open Library applies year bounds to its first publication year before returning up to ten records; the collection report shows how many matches it found.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
