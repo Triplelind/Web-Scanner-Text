@@ -5,10 +5,10 @@ import os
 import tempfile
 from pathlib import Path
 
-KEY_INFO = {
-    "smithsonian": ("Smithsonian", "https://api.data.gov/signup/"),
-    "europeana": ("Europeana", "https://api.europeana.eu/en"),
-}
+from collection_config import COLLECTIONS
+
+KEY_INFO = {key: (collection.label, collection.key_url)
+            for key, collection in COLLECTIONS.items() if collection.key_url}
 DEFAULT_PATH = Path.home() / "BookEventFinder" / "api_keys.json"
 
 

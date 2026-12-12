@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 import api_keys
 import research_store
 import search_engine as engine
+from collection_config import COLLECTIONS
 
 BG, PANEL, FIELD = "#e9ede9", "#f6f7f2", "#ffffff"
 TEXT, MUTED, ACCENT = "#1b2c2a", "#455b56", "#215f56"
@@ -27,6 +28,7 @@ SELECTED, ALTERNATE, GOLD = ACCENT, "#eef4ef", "#8a5a1a"
 HIGHLIGHT = "#ffec9b"
 DATA = Path.home() / "BookEventFinder"
 KINDS = {"exact": "Exact wording", "translated": "Translated wording", "text": "Related excerpt", "catalog": "Catalog record"}
+RESULT_COLUMNS = {"title": "Title", "source": "Collection", "kind": "Evidence", "year": "Year", "downloads": "Downloads"}
 MODES = {
     "exact": ("Exact passage", "Enter a distinctive phrase of 2–24 words.", "it was the best of times"),
     "related": ("Related texts", "Paste a passage to look for related texts and catalog records.",
@@ -100,6 +102,24 @@ def csv_cell(value):
     if isinstance(value, str) and (value.startswith(("\r", "\n", "\t")) or value.lstrip().startswith(("=", "+", "@", "-"))):
         return "'" + value
     return value
+
+
+def sort_records(records, column, descending=False):
+    """Sort displayed records while keeping missing values at the end."""
+    def value(record):
+        if column in {"year", "downloads"}:
+            number = record.get(column)
+            return number if type(number) is int else None
+        text = (engine.SOURCES[record["source"]][0] if column == "source" else
+                KINDS[record["kind"]] if column == "kind" else record.get(column))
+        return unicodedata.normalize("NFKC", text).casefold() if isinstance(text, str) and text else None
+
+    with_values, missing = [], []
+    for record in records:
+        key = value(record)
+        (missing if key is None else with_values).append((key, record))
+    with_values.sort(key=lambda item: item[0], reverse=descending)
+    return [record for _, record in with_values + missing]
 
 
 def write_results_csv(path, rows):
@@ -256,6 +276,104 @@ class ApiKeysWindow(tk.Toplevel):
         self.destroy()
 
 
+class VerifyPassageWindow(tk.Toplevel):
+    """Check a phrase against a snapshot of a selected Archive record."""
+
+    def __init__(self, app, record):
+        super().__init__(app.root)
+        self.title("Verify a passage")
+        self.transient(app.root)
+        self.app, self.record = app, dict(record)
+        self.token = object()
+        self.evidence_url = ""
+        panel = ttk.Frame(self, padding=16)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text=record["title"], wraplength=560, font=("TkDefaultFont", 12, "bold")).pack(anchor="w")
+        ttk.Label(panel, text="Enter 2–24 words as they may appear in this scan's OCR.", wraplength=560).pack(anchor="w", pady=(8, 4))
+        self.phrase = tk.StringVar(value=record.get("matched_phrase", "") if isinstance(record.get("matched_phrase"), str) else "")
+        self.entry = ttk.Entry(panel, textvariable=self.phrase, width=65)
+        self.entry.pack(fill="x")
+        self.entry.bind("<Return>", lambda _: self.start())
+        self.feedback = tk.StringVar(value="Check the wording in this selected Internet Archive record.")
+        ttk.Label(panel, textvariable=self.feedback, wraplength=560).pack(anchor="w", pady=(8, 4))
+        self.excerpt = app.textbox(panel, 6, 65, "disabled")
+        self.excerpt.pack(fill="both", expand=True)
+        self.excerpt.tag_configure("highlight", background=HIGHLIGHT, foreground=TEXT)
+        buttons = ttk.Frame(panel)
+        buttons.pack(fill="x", pady=(10, 0))
+        self.verify_button = ttk.Button(buttons, text="Verify passage", command=self.start)
+        self.verify_button.pack(side="left")
+        self.ocr_button = ttk.Button(buttons, text="Open OCR", command=self.open_ocr, state="disabled")
+        self.ocr_button.pack(side="left", padx=6)
+        ttk.Button(buttons, text="Close", command=self.destroy).pack(side="right")
+        self.phrase.trace_add("write", self.phrase_changed)
+        self.entry.focus_set()
+
+    def phrase_changed(self, *_):
+        self.evidence_url = ""
+        self.ocr_button.state(["disabled"])
+        self.set_excerpt("")
+        self.feedback.set("Check the wording in this selected Internet Archive record.")
+
+    def start(self):
+        if self.verify_button.instate(["disabled"]):
+            return
+        phrase = self.phrase.get()
+        try:
+            engine.validate({"query": phrase, "mode": "exact", "sources": ["archive"]})
+        except ValueError as exc:
+            self.feedback.set(str(exc))
+            return
+        self.evidence_url = ""
+        self.ocr_button.state(["disabled"])
+        self.set_excerpt("")
+        self.verify_button.state(["disabled"])
+        self.entry.state(["disabled"])
+        self.feedback.set("Checking this scan's public OCR…")
+        threading.Thread(target=self.lookup, args=(phrase,), daemon=True).start()
+
+    def lookup(self, phrase):
+        try:
+            result = engine.verify_archive_passage(self.record, phrase)
+        except Exception:
+            result = {"status": "unavailable", "excerpt": "", "evidence_url": ""}
+        self.app.inbox.put(("verify_passage", self.token, phrase, result))
+
+    def set_excerpt(self, value, phrase=""):
+        self.excerpt.configure(state="normal")
+        self.excerpt.delete("1.0", "end")
+        offset = 0
+        for start, end in highlight_spans(value, phrase=phrase):
+            self.excerpt.insert("end", value[offset:start])
+            self.excerpt.insert("end", value[start:end], ("highlight",))
+            offset = end
+        self.excerpt.insert("end", value[offset:])
+        self.excerpt.configure(state="disabled")
+
+    def finish(self, phrase, result):
+        self.verify_button.state(["!disabled"])
+        self.entry.state(["!disabled"])
+        self.evidence_url = result.get("evidence_url", "")
+        self.ocr_button.state(["!disabled"] if safe_url(self.evidence_url) else ["disabled"])
+        status = result.get("status")
+        if status == "found":
+            self.feedback.set("Matching words found in the OCR. Check the scan for context and OCR errors.")
+            self.set_excerpt(result["excerpt"], phrase)
+        elif status == "not_found":
+            self.feedback.set("No matching passage found in a readable excerpt. OCR errors or formatting may hide words.")
+        else:
+            self.feedback.set("Public OCR is unavailable for this scan. Try again or inspect the record.")
+
+    def open_ocr(self):
+        if not safe_url(self.evidence_url):
+            return
+        try:
+            opened = webbrowser.open(self.evidence_url)
+        except (OSError, webbrowser.Error):
+            opened = False
+        self.feedback.set("Opened the OCR in your browser." if opened else "Could not open the OCR in your browser.")
+
+
 class App:
     def __init__(self, root, data_dir=DATA, run_search=engine.search):
         self.root, self.run_search = root, run_search
@@ -263,6 +381,7 @@ class App:
         self.keys_path = data_dir / "api_keys.json"
         self.api_keys = {}
         self.key_window = None
+        self.verify_window = None
         try:
             self.api_keys = api_keys.load_keys(self.keys_path)
         except (OSError, ValueError):
@@ -276,6 +395,8 @@ class App:
         self.busy = False
         self.continuation = None
         self.results, self.rows = [], []
+        self.sort_column = None
+        self.sort_descending = False
         self.saved_error = False
         self.saved = self.read_saved()
         self.mode = tk.StringVar(value="exact")
@@ -290,9 +411,10 @@ class App:
         self.filter = tk.StringVar(value="All evidence")
         self.result_query = tk.StringVar()
         self.show_saved = tk.BooleanVar()
-        self.choices = {key: tk.BooleanVar(value=key not in {"wikisource", "loc", "locmanuscripts", "crossref", "artic"} and
-                                           (key not in api_keys.KEY_INFO or self.has_api_key(key)))
-                        for key in engine.SOURCES}
+        self.choices = {
+            key: tk.BooleanVar(value=collection.selected_by_default and (not collection.key_url or self.has_api_key(key)))
+            for key, collection in COLLECTIONS.items()
+        }
         self.report = ""
         self.results_report = ""
         self.freshness = tk.StringVar(value="")
@@ -375,6 +497,19 @@ class App:
         right = ttk.Frame(body, style="Panel.TFrame", padding=13)
         body.add(search_panel, weight=0)
         body.add(right, weight=1)
+        self.verify_button = ttk.Button(right, text="Verify a passage in this Archive record…",
+                                        command=self.open_verifier, state="disabled")
+        self.verify_button.pack(side="bottom", anchor="w", pady=(5, 0))
+        actions = ttk.Frame(right, style="Panel.TFrame")
+        actions.pack(side="bottom", fill="x")
+        self.buttons = {}
+        for key, label, action in (("url", "Open record", lambda: self.open_link("url")),
+                                   ("copy", "Copy link", self.copy_link),
+                                   ("evidence_url", "Open OCR", lambda: self.open_link("evidence_url")),
+                                   ("similar", "Find related", self.related),
+                                   ("saved", "Save record", self.toggle_save)):
+            self.buttons[key] = ttk.Button(actions, text=label, command=action, state="disabled")
+            self.buttons[key].pack(side="left", padx=(0, 4))
         self.search_panel = search_panel
         scroll_area = ttk.Frame(search_panel, style="Panel.TFrame")
         scroll_area.pack(fill="both", expand=True)
@@ -438,6 +573,10 @@ class App:
         ttk.Combobox(left, state="readonly", textvariable=self.order,
                      values=list(engine.ORDERS.values()), width=18).pack(fill="x", pady=(0, 4))
         self.label(left, "COLLECTIONS", "Section.TLabel")
+        collection_actions = ttk.Frame(left, style="Panel.TFrame")
+        collection_actions.pack(fill="x", pady=(2, 4))
+        ttk.Button(collection_actions, text="Select available", command=lambda: self.select_collections(True)).pack(side="left")
+        ttk.Button(collection_actions, text="Clear available", command=lambda: self.select_collections(False)).pack(side="left", padx=(6, 0))
         self.checks = {}
         for key, (label, _) in engine.SOURCES.items():
             self.checks[key] = ttk.Checkbutton(left, text=label, variable=self.choices[key])
@@ -463,7 +602,10 @@ class App:
         self.explore_button = ttk.Button(filter_row, text="Explore random batch", command=self.explore_archive, state="disabled")
         self.explore_button.pack(side="right", padx=(6, 0))
         ttk.Button(filter_row, text="Clear", command=lambda: self.result_query.set("")).pack(side="right", padx=(6, 0))
-        ttk.Entry(filter_row, textvariable=self.result_query).pack(side="left", fill="x", expand=True)
+        self.filter_entry = ttk.Entry(filter_row, textvariable=self.result_query)
+        self.filter_entry.pack(side="left", fill="x", expand=True)
+        self.filter_entry.bind("<Escape>", self.clear_filter)
+        self.root.bind("<Control-f>", self.focus_filter)
         grid = ttk.Frame(right, style="Panel.TFrame")
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
@@ -471,7 +613,7 @@ class App:
         for key, label, width, minimum in (("title", "Title", 100, 100), ("source", "Collection", 160, 160),
                                            ("kind", "Evidence", 125, 125), ("year", "Year", 50, 50),
                                            ("downloads", "Downloads", 95, 95)):
-            self.table.heading(key, text=label, anchor="w")
+            self.table.heading(key, text=label, anchor="w", command=lambda column=key: self.sort_by(column))
             self.table.column(key, width=width, minwidth=minimum, stretch=key == "title")
         self.table.tag_configure("alternate", background=ALTERNATE)
         self.table.pack(side="left", fill="both", expand=True)
@@ -480,6 +622,9 @@ class App:
         self.table.configure(yscrollcommand=scroll.set)
         self.table.bind("<<TreeviewSelect>>", lambda _: self.show_details())
         self.table.bind("<Double-1>", lambda _: self.open_link("url"))
+        self.table.bind("<Return>", lambda _: self.open_link("url"))
+        ttk.Label(right, text="Click a column to sort · Ctrl+F filters · Enter opens a selected record",
+                  style="Muted.TLabel").pack(anchor="w", pady=(2, 0))
         self.label(right, "MATCH DETAILS", "Section.TLabel")
         details_frame = ttk.Frame(right, style="Panel.TFrame")
         details_frame.pack(fill="both", expand=True, pady=3)
@@ -492,16 +637,6 @@ class App:
         scroll = ttk.Scrollbar(details_frame, command=self.details.yview)
         scroll.pack(side="right", fill="y")
         self.details.configure(yscrollcommand=scroll.set)
-        actions = ttk.Frame(right, style="Panel.TFrame")
-        actions.pack(fill="x")
-        self.buttons = {}
-        for key, label, action in (("url", "Open record", lambda: self.open_link("url")),
-                                   ("copy", "Copy link", self.copy_link),
-                                   ("evidence_url", "Open OCR", lambda: self.open_link("evidence_url")),
-                                   ("similar", "Find related", self.related),
-                                   ("saved", "Save record", self.toggle_save)):
-            self.buttons[key] = ttk.Button(actions, text=label, command=action, state="disabled")
-            self.buttons[key].pack(side="left", padx=(0, 4))
         footer = ttk.Frame(self.root, padding=(24, 0, 24, 10))
         footer.pack(fill="x")
         self.progress = ttk.Progressbar(footer, mode="indeterminate", length=88)
@@ -532,6 +667,33 @@ class App:
             widget.configure(text=engine.SOURCES[key][0] + (" (add API key)" if missing else ""))
             disabled = missing or (mode == "exact" and key not in engine.TEXT_SOURCES)
             widget.state(["disabled"] if disabled else ["!disabled"])
+
+    def select_collections(self, selected):
+        """Change only collections usable in the current mode and with available keys."""
+        for key, widget in self.checks.items():
+            if not widget.instate(["disabled"]):
+                self.choices[key].set(selected)
+
+    def focus_filter(self, _event):
+        self.filter_entry.focus_set()
+        self.filter_entry.selection_range(0, "end")
+        return "break"
+
+    def clear_filter(self, _event):
+        self.result_query.set("")
+        return "break"
+
+    def sort_by(self, column):
+        if self.sort_column != column:
+            self.sort_column, self.sort_descending = column, False
+        elif not self.sort_descending:
+            self.sort_descending = True
+        else:
+            self.sort_column, self.sort_descending = None, False
+        for key, label in RESULT_COLUMNS.items():
+            indicator = (" ▼" if self.sort_descending else " ▲") if key == self.sort_column else ""
+            self.table.heading(key, text=label + indicator)
+        self.render()
 
     def has_api_key(self, source):
         value = self.api_keys.get(source, "")
@@ -656,6 +818,12 @@ class App:
                 if window is not None and window.check_token is token and window.winfo_exists():
                     window.finish_key_check(source, revision, message)
                 continue
+            if event[0] == "verify_passage":
+                _, token, phrase, result = event
+                window = self.verify_window
+                if window is not None and window.token is token and window.winfo_exists():
+                    window.finish(phrase, result)
+                continue
             if event[0] == "progress":
                 _, done, total = event
                 self.progress.configure(value=100 * done / total)
@@ -733,6 +901,8 @@ class App:
                       record["excerpt"], str(record["year"]) if record["year"] is not None else "")
             if not query or any(query in unicodedata.normalize("NFKC", value).casefold() for value in fields):
                 self.rows.append(record)
+        if self.sort_column:
+            self.rows = sort_records(self.rows, self.sort_column, self.sort_descending)
         self.table.delete(*self.table.get_children())
         for index, r in enumerate(self.rows):
             year = r["year"] if r["year"] is not None else "—"
@@ -766,6 +936,7 @@ class App:
 
     def show_details(self):
         r = self.selection()
+        self.verify_button.state(["!disabled"] if r and r.get("source") == "archive" else ["disabled"])
         for key, button in self.buttons.items():
             link_field = "url" if key == "copy" else key
             enabled = r and (safe_url(r.get(link_field, "")) if link_field in {"url", "evidence_url"} else True)
@@ -821,6 +992,15 @@ class App:
         if r["terms"]:
             detail += "\n\nMatched terms: " + ", ".join(r["terms"])
         self.set_details(detail + report, title=True, highlights=highlights)
+
+    def open_verifier(self):
+        record = self.selection()
+        if not record or record.get("source") != "archive":
+            return
+        if self.verify_window is not None and self.verify_window.winfo_exists():
+            self.verify_window.lift()
+            return
+        self.verify_window = VerifyPassageWindow(self, record)
 
     def open_link(self, field):
         r = self.selection()

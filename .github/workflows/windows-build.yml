@@ -2,6 +2,7 @@ name: Build Windows application
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -25,15 +26,7 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Test desktop workflows
-        run: |
-          python tests/desktop_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/feedback_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/key_setup_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/save_recovery_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: python tests/run_smoke.py
       - name: Build standalone executable
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name BookArchiveFinder app.py
       - name: Check packaged application
@@ -47,3 +40,45 @@ jobs:
           path: dist/BookArchiveFinder.exe
           if-no-files-found: error
           retention-days: 14
+
+  windows-python:
+    name: Windows compatibility (Python ${{ matrix.python }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Test desktop workflows
+        run: python tests/run_smoke.py
+
+  linux:
+    name: Linux unit and desktop tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv xvfb xauth
+      - name: Install Python dependencies
+        run: |
+          /usr/bin/python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Test desktop workflows
+        run: xvfb-run -a .venv/bin/python tests/run_smoke.py

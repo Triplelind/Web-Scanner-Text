@@ -3,7 +3,7 @@ from http.client import IncompleteRead
 from urllib.error import HTTPError
 import unittest
 import xml.etree.ElementTree as ET
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import search_engine as engine
 
@@ -247,6 +247,35 @@ class SearchTests(unittest.TestCase):
                 data = engine.search(self.payload(query="diary", mode="topic", sources=["wellcome", "cleveland"]))
         self.assertEqual([source["status"] for source in data["sources"]], ["unavailable", "ok"])
         self.assertEqual([r["title"] for r in data["results"]], ["Historical diary"])
+
+    def test_partial_archive_batch_does_not_publish_rows_or_continuation(self):
+        archive = engine.row("archive", "a", "Partial batch", "https://archive.org/details/a")
+        wellcome = engine.row("wellcome", "w", "Historical diary", "https://example.org/diary")
+        with patch.dict(engine.PROVIDERS, archive=lambda *a, **kw: ([archive, None], "", 2),
+                        wellcome=lambda *a: ([wellcome], "")):
+            data = engine.search(self.payload(query="diary", mode="topic", sources=["archive", "wellcome"]))
+        self.assertEqual([(s["status"], s["count"]) for s in data["sources"]], [("unavailable", 0), ("ok", 1)])
+        self.assertEqual([r["id"] for r in data["results"]], [wellcome["id"]])
+        self.assertIsNone(data["continuation"])
+
+    def test_collection_registry_matches_available_adapters(self):
+        self.assertEqual(set(engine.SOURCES), set(engine.PROVIDERS))
+        self.assertLessEqual(set(engine.KEY_INFO), set(engine.PROVIDERS))
+
+    def test_provider_options_are_routed_without_leaking_the_api_key(self):
+        archive = Mock(return_value=([], "", None))
+        delpher = Mock(return_value=([], ""))
+        wikisource = Mock(return_value=([], ""))
+        europeana = Mock(return_value=([], ""))
+        with patch.dict(engine.PROVIDERS, archive=archive, delpher=delpher, wikisource=wikisource, europeana=europeana):
+            data = engine.search(self.payload(mode="topic", sources=["archive", "delpher", "wikisource", "europeana"],
+                                              order="oldest", language="fr", journals_only=True),
+                                 api_keys={"europeana": " example-key "})
+        self.assertEqual(archive.call_args.kwargs, {"order": "oldest", "journals_only": True})
+        self.assertEqual(delpher.call_args.kwargs, {"order": "oldest"})
+        self.assertEqual(wikisource.call_args.kwargs, {"language": "fr"})
+        self.assertEqual(europeana.call_args.kwargs, {"api_key": "example-key"})
+        self.assertTrue(all(source["status"] == "ok" for source in data["sources"]))
 
     def test_provider_read_retries_one_transient_timeout(self):
         with patch.object(engine, "urlopen", side_effect=[TimeoutError(), io.BytesIO(b"ok")]) as open_url:

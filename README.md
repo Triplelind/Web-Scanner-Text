@@ -161,7 +161,23 @@ The title uses Sans Forgetica when it is installed; otherwise it uses the system
 
 <!-- coderabbit-ai-generated-section:v1:38c4169516d6482f314ce7fcf518f070f79984721328dea418f67a79f6dd76ad -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:aa153b012127fcd24336ebbb1c0df39f7beae8ff7821c6a76ade48f96d8640cb -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:090f221efa0e8a1c67d3850928d36c06d31a3462c67652f311c9b0b0647167c6 -->
+
+Click a result column heading to sort ascending, descending, then return to the search order. Missing years and download counts stay last. Sorting also applies to saved records and CSV exports. Use **Select available** or **Clear available** to change the collections usable in the current mode; unavailable collections retain their previous selections. Press **Ctrl+F** to focus the loaded-record filter, **Esc** to clear it, and **Enter** on a selected result to open its record.
+
+Select an Internet Archive record, including one in the saved list, and choose **Verify a passage in this Archive record** to check 2–24 words against that scan’s public OCR. The check reports a matching excerpt, no readable matching excerpt, or unavailable OCR; open the OCR to investigate. Matching ignores case, punctuation and spacing. OCR errors or unavailable text can hide words, and a match should be checked against the scan. The phrase is checked locally after the OCR is downloaded. The result is shown in the dialog and does not change the saved record.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ### API keys
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -290,12 +306,22 @@ Saved records are kept in `~/BookEventFinder/research_list.json`. Updates use a 
 
 <!-- coderabbit-ai-generated-section:v1:da5a67ad5eb7e0453c64c8f1f6c8972ae09d427d4aa80729c7241fd71a26e110 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:03c5ddfdc65930d8a06d114ae2f62fdb4c5a97f426a713cd817fe9e2a43963bd -->
+
 ```sh
 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
-PYTHONPATH=. xvfb-run -a .venv/bin/python tests/desktop_smoke.py
+xvfb-run -a .venv/bin/python tests/run_smoke.py
 ```
 
-Use `PYTHONPATH=. .venv/bin/python tests/desktop_smoke.py` from an existing graphical session.
+In an existing graphical session, run `.venv/bin/python tests/run_smoke.py` directly. On Windows, use `.\.venv\Scripts\python.exe tests/run_smoke.py`. The runner discovers every `tests/*_smoke.py` script and runs each in a separate process. CI runs these checks on Windows with Python 3.10, 3.12, and 3.14, and on Linux with the system Python. The Windows executable is still built and checked with Python 3.12.
+
+### Add a collection
+
+Register the stable collection ID, display name, and capabilities in [collection_config.py](collection_config.py), then bind the adapter in `PROVIDERS` in [search_engine.py](search_engine.py). Return records created with `row()` and a collection report note; keep catalog records separate from verified excerpts. Add fixture based tests in [tests/test_search.py](tests/test_search.py) for parsing, filters, and failures. Collection IDs are part of saved records and should stay stable when labels change.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

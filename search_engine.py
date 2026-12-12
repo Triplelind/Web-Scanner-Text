@@ -18,29 +18,15 @@ from urllib.request import Request, urlopen
 from defusedxml import ElementTree as SafeET
 
 from api_keys import KEY_INFO
+from collection_config import COLLECTIONS
 
-SOURCES = {
-    "archive": ("Internet Archive", "Public OCR and catalog"),
-    "delpher": ("Delpher newspapers", "Historical article OCR"),
-    "wikisource": ("Wikisource", "Document text"),
-    "openlibrary": ("Open Library", "Book catalog"),
-    "wellcome": ("Wellcome Collection", "Library and archive catalog"),
-    "nationalarchives": ("UK National Archives", "Archive catalog"),
-    "smithsonian": ("Smithsonian", "Museum and library catalog"),
-    "europeana": ("Europeana", "European heritage catalog"),
-    "cleveland": ("Cleveland Museum of Art", "Museum catalog"),
-    "loc": ("Library of Congress Books", "Library catalog"),
-    "locmanuscripts": ("Library of Congress Manuscripts", "Manuscript catalog"),
-    "europepmc": ("Europe PMC", "Biomedical literature catalog"),
-    "crossref": ("Crossref", "Scholarly works catalog"),
-    "artic": ("Art Institute of Chicago", "Art and manuscript catalog"),
-}
+SOURCES = {key: (collection.label, collection.description) for key, collection in COLLECTIONS.items()}
 LANGUAGES = {
     "en": "English", "fr": "French", "es": "Spanish", "de": "German",
     "it": "Italian", "pt": "Portuguese", "ru": "Russian", "ar": "Arabic",
     "nl": "Dutch", "pl": "Polish",
 }
-TEXT_SOURCES = {"wikisource", "archive", "delpher"}
+TEXT_SOURCES = {key for key, collection in COLLECTIONS.items() if collection.supports_exact}
 ORDERS = {"evidence": "Best evidence", "rare": "Fewest downloads", "oldest": "Oldest first"}
 STOP = set("about after again also among and are because been before being between both but can could did does each first from had has have here how into its just like many may more most much must not now one only other our out over said some than that the their them then there these they this those through time under upon very was were what when where which while who will with would you your aan bij dat dee den der des die dit een het met naar niet onder ook over uit van voor was wij zijn les des une dans avec par pour sur sans sont que qui aux der die das ein und mit von für los las una del con para por los".split())
 WORD = re.compile(r"[^\W_]+", re.UNICODE)
@@ -319,6 +305,25 @@ def try_ocr(id_):
         return public_ocr(id_)
     except (OSError, ValueError, KeyError, TypeError):
         return "", ""
+
+
+def verify_archive_passage(record, phrase):
+    """Check one Archive item's public OCR using the exact-search rules."""
+    phrase = validate({"query": phrase, "mode": "exact", "sources": ["archive"]})[0]
+    record_id = record.get("id") if isinstance(record, dict) else None
+    if (not isinstance(record, dict) or record.get("source") != "archive"
+            or not isinstance(record_id, str) or not record_id.startswith("archive:")
+            or not IDENTIFIER.fullmatch(record_id[len("archive:"):])):
+        raise ValueError("Choose a valid Internet Archive record.")
+    try:
+        text, url = public_ocr(record_id[len("archive:"):])
+    except (OSError, ValueError, KeyError, TypeError):
+        text, url = "", ""
+    if not text:
+        return {"status": "unavailable", "excerpt": "", "evidence_url": ""}
+    snippet, exact = excerpt(text, phrase)
+    return {"status": "found" if exact else "not_found", "excerpt": snippet,
+            "evidence_url": url}
 
 
 def archive(query, mode, terms, hint, lo, hi, order="evidence", journals_only=False, page=1):
@@ -830,36 +835,42 @@ def search(payload, api_keys=None, on_progress=None):
     terms = keywords(query) or keywords(hint)
     results, reports = {}, {}
     continuation = None
+    options = {"language": language, "order": order, "journals_only": journals_only}
     with ThreadPoolExecutor(max_workers=len(sources)) as pool:
-        futures = {
-            pool.submit(PROVIDERS[source], query, mode, terms, hint, lo, hi,
-                        **({"language": language} if source == "wikisource" else
-                           {"order": order, "journals_only": journals_only} if source == "archive" else
-                           {"order": order} if source == "delpher" else
-                           {"api_key": api_keys[source].strip()} if source in KEY_INFO else {})): source
-            for source in sources
-        }
+        futures = {}
+        for source in sources:
+            kwargs = {option: options[option] for option in COLLECTIONS[source].search_options}
+            if source in KEY_INFO:
+                kwargs["api_key"] = api_keys[source].strip()
+            future = pool.submit(PROVIDERS[source], query, mode, terms, hint, lo, hi, **kwargs)
+            futures[future] = source
         for future in as_completed(futures):
             source = futures[future]
             try:
+                next_page = None
                 if source == "archive":
                     rows, note, next_page = future.result()
-                    if next_page:
-                        continuation = dict(query=query, mode=mode, terms=terms, hint=hint, lo=lo, hi=hi,
-                                            order=order, journals_only=journals_only, page=next_page, translated=translate,
-                                            visited=[1])
                 else:
                     rows, note = future.result()
+                report = dict(status="ok", count=len(rows), note=note)
+                batch = {}
                 for item in rows:
-                    item["language"] = language if source == "wikisource" else ""
+                    item["language"] = language if "language" in COLLECTIONS[source].search_options else ""
                     if translate and item["kind"] == "exact":
                         item["kind"] = "translated"
                     if item["kind"] in {"exact", "translated"} and item["excerpt"]:
                         item["matched_phrase"] = query
-                    current = results.get(item["id"])
-                    if current is None or (weight(item), len(item["terms"])) > (weight(current), len(current["terms"])):
-                        results[item["id"]] = item
-                reports[source] = dict(status="ok", count=len(rows), note=note)
+                    strength = (weight(item), len(item["terms"]))
+                    current = batch.get(item["id"], results.get(item["id"]))
+                    if current is None or strength > (weight(current), len(current["terms"])):
+                        batch[item["id"]] = item
+                # Only publish results and pagination after the whole batch is processed.
+                results.update(batch)
+                reports[source] = report
+                if next_page:
+                    continuation = dict(query=query, mode=mode, terms=terms, hint=hint, lo=lo, hi=hi,
+                                        order=order, journals_only=journals_only, page=next_page, translated=translate,
+                                        visited=[1])
             except HTTPError as exc:
                 exc.close()
                 if source in KEY_INFO and exc.code in (401, 403):
