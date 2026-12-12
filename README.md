@@ -171,7 +171,19 @@ The title uses Sans Forgetica when it is installed; otherwise it uses the system
 
 Click a result column heading to sort ascending, descending, then return to the search order. Missing years and download counts stay last. Sorting also applies to saved records and CSV exports. Use **Select available** or **Clear available** to change the collections usable in the current mode; unavailable collections retain their previous selections. Press **Ctrl+F** to focus the loaded-record filter, **Esc** to clear it, and **Enter** on a selected result to open its record.
 
-Select an Internet Archive record, including one in the saved list, and choose **Verify a passage in this Archive record** to check 2–24 words against that scan’s public OCR. The check reports a matching excerpt, no readable matching excerpt, or unavailable OCR; open the OCR to investigate. Matching ignores case, punctuation and spacing. OCR errors or unavailable text can hide words, and a match should be checked against the scan. The phrase is checked locally after the OCR is downloaded. The result is shown in the dialog and does not change the saved record.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d65464380d95e70838ccbcd4d2f947103e2a7cdfb222ed7df1a7add3b72cba69 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bcec0c898946ef2287ef41c1df668b9bb468cf5a9b9b718693e03a26942b1ce8 -->
+
+Select an Internet Archive record, including one in the saved list, and choose **Verify a passage in this Archive record** to check 2–24 words against that scan’s public OCR. The check reports a matching excerpt, no readable matching excerpt, or unavailable OCR; open the OCR to investigate. Matching ignores case, punctuation and spacing. OCR errors or unavailable text can hide words, and a match should be checked against the scan. The phrase is checked locally after the OCR is downloaded. Choose **Save verified record** to store the matching excerpt and OCR link in the saved list, and retain earlier verified passages in the saved record details. **Use this title in a new search** loads the title for an editable collection search, including Internet Archive.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -193,7 +205,13 @@ For Smithsonian or Europeana, choose **Get key** to open its key page. Europeana
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Keys are stored unencrypted in `~/BookEventFinder/api_keys.json` on your computer, alongside keys from older versions. The application preserves the older keys when saving. On Unix, the updated key file is created with permissions for the current user only. A provider may reject an invalid key or rate-limit requests; check the collection report after a search.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f07bc56caf615e607b6271a4f89a80b0f12270c9fe05b9bae66bd2edf4ea578c -->
+
+Keys are stored unencrypted in `~/BookEventFinder/api_keys.json` on your computer, alongside keys from older versions. The application preserves the older keys when saving. On Unix, the updated key file is created with permissions for the current user only. A provider may reject an invalid key or rate-limit requests; check the collection report after a search. Current application windows save edited fields under a lock and report conflicting edits. Older application versions do not share this lock.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Search in another language
 
@@ -286,7 +304,13 @@ Catalog credits are labeled as authors, creators, contributors, associated names
 
 <!-- coderabbit-ai-generated-section:v1:7caa7ba3444305ff07d6579abb7f4ebf866083d90a19533bb923bf2281aaa1b3 -->
 
-Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane. During a search, progress counts collections that have finished, including unavailable ones. The finish time is local to your computer. If no collection responds, earlier results remain available and the report explains the latest attempt.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a7c8315bbbb98204624814c631b14564bb974a86c5ea0d6e70fb47591ddc8f8b -->
+
+Coverage depends on what institutions have digitized, the metadata returned, and the accessible OCR. A zero match does not establish that a text is absent. Provider status is shown in the details pane. During a search, results appear as collections finish, and progress counts completed collections, including unavailable ones. **Cancel search** stops waiting and keeps completed results; requests already sent may finish in the background. The app limits overlapping searches while those requests finish. The finish time is local to your computer. If no collection responds, earlier results remain available and the report explains the latest attempt.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -319,7 +343,15 @@ In an existing graphical session, run `.venv/bin/python tests/run_smoke.py` dire
 
 ### Add a collection
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2dfe58cceabe2da583da6e7a601759b9ef35db73dc732bb9736bf2c86a326a58 -->
+
 Register the stable collection ID, display name, and capabilities in [collection_config.py](collection_config.py), then bind the adapter in `PROVIDERS` in [search_engine.py](search_engine.py). Return records created with `row()` and a collection report note; keep catalog records separate from verified excerpts. Add fixture based tests in [tests/test_search.py](tests/test_search.py) for parsing, filters, and failures. Collection IDs are part of saved records and should stay stable when labels change.
+
+Run `.venv/bin/python tests/benchmark_archive_discovery.py` to replay four captured first-batch examples and report candidate recall. This small historical snapshot measures discovery of the intended catalog record, not whether OCR contains a phrase; it is not a general accuracy estimate.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

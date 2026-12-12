@@ -95,6 +95,26 @@ def run():
         dialog.save()
         assert api_keys.load_keys(finder.keys_path) == {"trove": "preserved", "smithsonian": "replacement", "europeana": ""}
         assert finder.choices["smithsonian"].get()
+        # Two dialogs opened from the same snapshot preserve distinct changes.
+        first = app.ApiKeysWindow(finder)
+        second = app.ApiKeysWindow(finder)
+        first.vars["smithsonian"].set("new-one")
+        second.vars["europeana"].set("new-two")
+        first.save()
+        second.save()
+        stored = api_keys.load_keys(finder.keys_path)
+        assert stored["smithsonian"] == "new-one" and stored["europeana"] == "new-two"
+        # A conflicting edit to the same field is rejected instead of overwriting.
+        first = app.ApiKeysWindow(finder)
+        second = app.ApiKeysWindow(finder)
+        first.vars["smithsonian"].set("updated")
+        second.vars["smithsonian"].set("stale")
+        first.save()
+        with patch.object(app.messagebox, "showerror") as error:
+            second.save()
+            error.assert_called_once()
+        assert api_keys.load_keys(finder.keys_path)["smithsonian"] == "updated"
+        second.destroy()
         finder.close()
 
 

@@ -821,7 +821,7 @@ def translated_text(value, language):
         raise ValueError("Translation unavailable. Try again later or turn translation off to search the text as entered.") from exc
 
 
-def search(payload, api_keys=None, on_progress=None):
+def search(payload, api_keys=None, on_progress=None, on_partial=None):
     query, mode, sources, hint, lo, hi, language, translate, order, journals_only = validate(payload)
     api_keys = api_keys or {}
     missing = [SOURCES[source][0] for source in sources if source in KEY_INFO
@@ -884,6 +884,11 @@ def search(payload, api_keys=None, on_progress=None):
                 reports[source] = dict(status="unavailable", count=0, note="Collection did not return a usable response. Try again later.")
             if on_progress:
                 on_progress(len(reports), len(sources))
+            if on_partial and any(report["status"] == "ok" for report in reports.values()):
+                on_partial(dict(results=[dict(item) for item in order_results(results.values(), order)],
+                                sources=[dict(id=s, **reports[s]) for s in sources if s in reports],
+                                order=order, continuation=continuation,
+                                language=language, translated_query=query if translate else ""))
     return dict(results=order_results(results.values(), order), sources=[dict(id=s, **reports[s]) for s in sources],
                 terms=terms, language=language, translated_query=query if translate else "",
                 order=order, continuation=continuation)

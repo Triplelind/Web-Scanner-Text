@@ -16,6 +16,22 @@ class InvalidSavedList(ValueError):
     """The saved file is not a readable list of records."""
 
 
+def with_verified_evidence(record, evidence):
+    """Keep earlier verified excerpts when the displayed evidence is updated."""
+    passages = record.get("verified_passages", [])
+    if not isinstance(passages, list):
+        raise InvalidSavedList("The saved record has an invalid verified passages field.")
+    passages = list(passages)
+    fields = ("kind", "excerpt", "matched_phrase", "evidence_url")
+    for item in (record, evidence):
+        if (item.get("kind") in {"exact", "translated"} and
+                all(isinstance(item.get(field), str) and item[field] for field in fields)):
+            passage = {field: item[field] for field in fields}
+            if passage not in passages:
+                passages.append(passage)
+    return dict(record, **evidence, verified_passages=passages)
+
+
 @contextmanager
 def saved_list_lock(path):
     """Hold a nonblocking process lock for a local read/modify/write operation."""
@@ -69,16 +85,26 @@ def read_saved(path):
     return data
 
 
-def update_saved(path, record, remove=False):
+def update_saved(path, record, remove=False, evidence=None):
     """Apply the requested action to the latest list; preserve other entries."""
     with saved_list_lock(path):
         stored = read_saved(path)
         matches = [old for old in stored if isinstance(old, dict) and old.get("id") == record["id"]]
-        if bool(matches) == (not remove):
-            return False
-        updated = [old for old in stored if not isinstance(old, dict) or old.get("id") != record["id"]]
-        if not remove:
-            updated.append(record)
+        if evidence is not None:
+            if remove:
+                raise ValueError("Cannot remove and update a record together.")
+            updated = [with_verified_evidence(old, evidence) if isinstance(old, dict) and old.get("id") == record["id"] else old
+                       for old in stored]
+            if not matches:
+                updated.append(with_verified_evidence(record, evidence))
+            if updated == stored:
+                return False
+        else:
+            if bool(matches) == (not remove):
+                return False
+            updated = [old for old in stored if not isinstance(old, dict) or old.get("id") != record["id"]]
+            if not remove:
+                updated.append(record)
         mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
         name = None
         try:

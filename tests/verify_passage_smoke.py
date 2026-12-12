@@ -118,6 +118,28 @@ def run():
             wait_for(root, lambda: not saved_dialog.verify_button.instate(["disabled"]))
         assert "Matching words found" in saved_dialog.feedback.get()
         assert finder.saved_path.read_bytes() == saved_before
+        assert not saved_dialog.save_button.instate(["disabled"])
+        saved_dialog.save_button.invoke()
+        saved = finder.read_saved()[0]
+        assert saved["kind"] == "exact" and saved["matched_phrase"] == "fire in London"
+        assert saved["excerpt"] == "fire in London"
+        assert saved["evidence_url"] == "https://archive.org/download/book/book_djvu.txt"
+        assert saved["title"] == archive["title"] and saved["url"] == archive["url"]
+        saved_dialog.phrase.set("another fire")
+        with patch.object(engine, "public_ocr", return_value=("another fire", "https://archive.org/download/book/book_djvu.txt")):
+            saved_dialog.start()
+            wait_for(root, lambda: not saved_dialog.verify_button.instate(["disabled"]))
+        saved_dialog.save_button.invoke()
+        saved = finder.read_saved()[0]
+        assert [p["matched_phrase"] for p in saved["verified_passages"]] == ["fire in London", "another fire"]
+        finder.table.selection_set("0")
+        root.update()
+        assert "Earlier verified passages:" in finder.details.get("1.0", "end")
+        assert "fire in London" in finder.details.get("1.0", "end")
+        previous_end_year = finder.hi.get()
+        saved_dialog.search_title()
+        assert finder.mode.get() == "topic" and finder.text.get("1.0", "end-1c") == "The book"
+        assert finder.choices["archive"].get() and finder.hi.get() == previous_end_year
         finder.close()
 
 

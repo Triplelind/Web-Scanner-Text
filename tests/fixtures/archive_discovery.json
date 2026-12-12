@@ -1,0 +1,70 @@
+{
+  "source": "Internet Archive first batches observed 2026-12-11; live catalog results can change",
+  "cases": [
+    {
+      "label": "Eclipse without title",
+      "query": "the displacements of",
+      "hint": "",
+      "from_year": 1919,
+      "to_year": 1930,
+      "total": 7,
+      "target": "jstor-6866",
+      "candidates": [
+        "analysisofstatic00offu",
+        "analysisofstatic00rowl",
+        "jstor-2965235",
+        "NASA_NTRS_Archive_19930091191",
+        "NASA_NTRS_Archive_19930091321"
+      ],
+      "expected_expression": "(displacements) AND mediatype:texts AND format:\"DjVuTXT\" AND NOT access-restricted-item:true AND year:[1919 TO 1930]"
+    },
+    {
+      "label": "Eclipse with title",
+      "query": "the displacements of",
+      "hint": "The Solar Eclipse of May 29 1919 and the Einstein Effect",
+      "from_year": 1919,
+      "to_year": 1930,
+      "total": 2,
+      "target": "jstor-6866",
+      "candidates": [
+        "jstor-1645748",
+        "jstor-6866"
+      ],
+      "expected_expression": "title:\"the solar eclipse of may 29 1919 and the einstein effect\" AND mediatype:texts AND format:\"DjVuTXT\" AND NOT access-restricted-item:true AND year:[1919 TO 1930]"
+    },
+    {
+      "label": "Opticks without title",
+      "query": "do not bodies act upon light at a distance",
+      "hint": "",
+      "from_year": 1700,
+      "to_year": 1799,
+      "total": 5332,
+      "target": "1704-newton-opticks-1ed",
+      "candidates": [
+        "00062744bsb",
+        "0042MECH",
+        "10001_202304",
+        "10025_202407",
+        "10046968bsb"
+      ],
+      "expected_expression": "(distance OR bodies OR light OR act) AND mediatype:texts AND format:\"DjVuTXT\" AND NOT access-restricted-item:true AND year:[1700 TO 1799]"
+    },
+    {
+      "label": "Opticks with title",
+      "query": "do not bodies act upon light at a distance",
+      "hint": "Opticks",
+      "from_year": 1700,
+      "to_year": 1799,
+      "total": 45,
+      "target": "1704-newton-opticks-1ed",
+      "candidates": [
+        "10053136bsb",
+        "1704-newton-opticks-1ed",
+        "acompleatsystem00smitgoog",
+        "b30412316",
+        "b3051857x"
+      ],
+      "expected_expression": "title:\"opticks\" AND mediatype:texts AND format:\"DjVuTXT\" AND NOT access-restricted-item:true AND year:[1700 TO 1799]"
+    }
+  ]
+}
