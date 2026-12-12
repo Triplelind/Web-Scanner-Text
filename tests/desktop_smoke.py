@@ -80,20 +80,26 @@ def run():
             assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
         style = app.ttk.Style(root)
         original_font = style.lookup("TButton", "font")
+        original_menu_font = style.lookup("TMenubutton", "font")
+        question_button = finder.questions_menu.master
         try:
             style.configure("TButton", font=("TkDefaultFont", 14))
+            style.configure("TMenubutton", font=("TkDefaultFont", 14))
             root.update()
             for action in (*finder.buttons.values(), finder.next_button, finder.explore_button):
                 assert action.winfo_ismapped()
                 assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
                 assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
+            assert question_button.winfo_ismapped()
+            assert question_button.winfo_width() >= question_button.winfo_reqwidth()
+            assert question_button.winfo_rootx() + question_button.winfo_width() <= finder.search_canvas.winfo_rootx() + finder.search_canvas.winfo_width()
         finally:
             style.configure("TButton", font=original_font)
+            style.configure("TMenubutton", font=original_menu_font)
             root.update()
         assert finder.next_button.winfo_width() >= finder.next_button.winfo_reqwidth()
         assert finder.explore_button.winfo_width() >= finder.explore_button.winfo_reqwidth()
         # Each question is editable and leaves the user's source and date choices alone.
-        question_button = finder.questions_menu.master
         assert question_button.winfo_ismapped()
         assert question_button.winfo_width() >= question_button.winfo_reqwidth()
         assert question_button.winfo_rootx() + question_button.winfo_width() <= finder.search_canvas.winfo_rootx() + finder.search_canvas.winfo_width()

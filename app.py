@@ -543,9 +543,9 @@ class App:
         self.text.bind("<Control-Return>", self.search_shortcut)
         examples = ttk.Frame(left, style="Panel.TFrame")
         examples.pack(fill="x", pady=4)
-        ttk.Button(examples, text="Load example", command=self.load_example).pack(side="left")
+        ttk.Button(examples, text="Load example", command=self.load_example).pack(anchor="w")
         question_button = ttk.Menubutton(examples, text="Questions & sources")
-        question_button.pack(side="left", padx=(6, 0))
+        question_button.pack(anchor="w", pady=(4, 0))
         self.questions_menu = tk.Menu(question_button, tearoff=False)
         for question in QUESTIONS_TO_EXPLORE:
             self.questions_menu.add_command(label=question, command=lambda q=question: self.load_research_example("exact", q))
