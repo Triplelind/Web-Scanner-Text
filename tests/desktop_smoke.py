@@ -83,7 +83,7 @@ def run():
         try:
             style.configure("TButton", font=("TkDefaultFont", 14))
             root.update()
-            for action in finder.buttons.values():
+            for action in (*finder.buttons.values(), finder.next_button, finder.explore_button):
                 assert action.winfo_ismapped()
                 assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
                 assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()

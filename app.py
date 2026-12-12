@@ -597,13 +597,15 @@ class App:
         cmb.bind("<<ComboboxSelected>>", lambda _: self.render())
         ttk.Checkbutton(controls, text="Saved list", variable=self.show_saved, command=self.render).pack(side="left", padx=8)
         ttk.Button(controls, text="Export CSV", command=self.export_csv).pack(side="right")
-        self.next_button = ttk.Button(controls, text="Scan next Archive batch", command=self.next_archive, state="disabled")
-        self.next_button.pack(side="right", padx=(0, 4))
+        batch_actions = ttk.Frame(right, style="Panel.TFrame")
+        batch_actions.pack(fill="x", pady=(0, 6))
+        self.next_button = ttk.Button(batch_actions, text="Scan next Archive batch", command=self.next_archive, state="disabled")
+        self.next_button.pack(side="left")
+        self.explore_button = ttk.Button(batch_actions, text="Explore random batch", command=self.explore_archive, state="disabled")
+        self.explore_button.pack(side="left", padx=(6, 0))
         filter_row = ttk.Frame(right, style="Panel.TFrame")
         filter_row.pack(fill="x", pady=(0, 6))
         ttk.Label(filter_row, text="Filter loaded records:", style="Panel.TLabel").pack(side="left", padx=(0, 6))
-        self.explore_button = ttk.Button(filter_row, text="Explore random batch", command=self.explore_archive, state="disabled")
-        self.explore_button.pack(side="right", padx=(6, 0))
         ttk.Button(filter_row, text="Clear", command=lambda: self.result_query.set("")).pack(side="right", padx=(6, 0))
         self.filter_entry = ttk.Entry(filter_row, textvariable=self.result_query)
         self.filter_entry.pack(side="left", fill="x", expand=True)
@@ -612,7 +614,7 @@ class App:
         grid = ttk.Frame(right, style="Panel.TFrame")
         grid.pack(fill="both", expand=True)
         self.table = ttk.Treeview(grid, columns=("title", "source", "kind", "year", "downloads"), show="headings",
-                                  height=6, selectmode="browse")
+                                  height=4, selectmode="browse")
         for key, label, width, minimum in (("title", "Title", 100, 100), ("source", "Collection", 160, 160),
                                            ("kind", "Evidence", 125, 125), ("year", "Year", 50, 50),
                                            ("downloads", "Downloads", 95, 95)):
@@ -631,7 +633,7 @@ class App:
         self.label(right, "MATCH DETAILS", "Section.TLabel")
         details_frame = ttk.Frame(right, style="Panel.TFrame")
         details_frame.pack(fill="both", expand=True, pady=3)
-        self.details = self.textbox(details_frame, 6, 1, "disabled")
+        self.details = self.textbox(details_frame, 4, 1, "disabled")
         self.details.configure(font=("TkDefaultFont", 11), spacing1=2)
         self.details.tag_configure("record_title", font=("TkDefaultFont", 12, "bold"), spacing3=4)
         self.details.tag_configure("highlight", background=HIGHLIGHT, foreground=TEXT)
