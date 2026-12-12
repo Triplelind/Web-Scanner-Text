@@ -59,6 +59,8 @@ def run():
                 assert "Searching collections" in finder.details.get("1.0", "end")
                 wait_for(root, lambda: "Checked 1 of 2" in finder.status.get())
                 assert float(finder.progress["value"]) == 50
+                wait_for(root, lambda: bool(finder.results))
+                assert finder.busy and finder.results[0]["id"] == "archive:a"
                 gate.set()
                 wait_for(root, lambda: not finder.busy)
             assert finder.results[0]["id"] == "archive:a"
@@ -95,6 +97,22 @@ def run():
             wait_for(root, lambda: not finder.busy)
             assert "No results to show" in finder.details.get("1.0", "end")
             assert finder.results == []
+            # Cancel while one collection is still running, then start another search.
+            gate.clear()
+            finder.run_search = engine.search
+            with patch.dict(engine.PROVIDERS, archive=archive, delpher=delpher):
+                finder.start()
+                wait_for(root, lambda: finder.partial_started)
+                finder.cancel_button.invoke()
+                assert not finder.busy and "canceled" in finder.status.get()
+                fresh = engine.row("wikisource", "new", "New result", "https://example.org/new")
+                finder.run_search = lambda *args, **kwargs: {"results": [fresh], "sources": [
+                    {"id": "wikisource", "status": "ok", "note": "", "count": 1}]}
+                finder.start()
+                wait_for(root, lambda: not finder.busy)
+                gate.set()
+                wait_for(root, lambda: finder.active_lookups == 0)
+                assert [row["id"] for row in finder.results] == [fresh["id"]]
             finder.saved_path.write_text("invalid JSON", encoding="utf-8")
             finder.saved = finder.read_saved()
             finder.show_saved.set(True)

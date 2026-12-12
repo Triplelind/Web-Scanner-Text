@@ -38,6 +38,20 @@ class ResearchStoreTests(unittest.TestCase):
                 self.assertEqual(self.path.read_bytes(), content)
                 self.assertEqual(list(self.path.parent.glob(".research_list_*.tmp")), [])
 
+    def test_verified_evidence_updates_latest_saved_record_and_preserves_other_fields(self):
+        store.update_saved(self.path, self.record)
+        latest = dict(self.record, note="added by another window")
+        self.path.write_text(json.dumps([latest, {"id": "other", "note": "keep"}]), encoding="utf-8")
+        evidence = {"kind": "exact", "excerpt": "some words", "matched_phrase": "some words", "evidence_url": "https://example.org/ocr"}
+        self.assertTrue(store.update_saved(self.path, self.record, evidence=evidence))
+        saved = store.read_saved(self.path)
+        self.assertEqual(saved[0], dict(latest, **evidence, verified_passages=[evidence]))
+        self.assertEqual(saved[1], {"id": "other", "note": "keep"})
+        self.assertFalse(store.update_saved(self.path, self.record, evidence=evidence))
+        newer = dict(evidence, excerpt="other words", matched_phrase="other words")
+        self.assertTrue(store.update_saved(self.path, self.record, evidence=newer))
+        self.assertEqual(store.read_saved(self.path)[0]["verified_passages"], [evidence, newer])
+
     def test_failed_flush_or_replace_preserves_original_and_releases_lock(self):
         store.update_saved(self.path, self.record)
         original = self.path.read_bytes()

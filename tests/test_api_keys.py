@@ -42,6 +42,24 @@ class KeyFileTests(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text())["smithsonian"], "original")
         self.assertEqual(list(self.path.parent.glob(".api_keys_*.tmp")), [])
 
+    def test_stale_windows_preserve_other_key_and_reject_same_key_conflict(self):
+        api_keys.save_keys(self.path, {"smithsonian": "", "europeana": "", "legacy": "keep"})
+        snapshot = api_keys.load_keys(self.path)
+        api_keys.save_keys(self.path, {"smithsonian": "new-a"}, expected=snapshot)
+        api_keys.save_keys(self.path, {"europeana": "new-b"}, expected=snapshot)
+        self.assertEqual(api_keys.load_keys(self.path), {"smithsonian": "new-a", "europeana": "new-b", "legacy": "keep"})
+        with self.assertRaises(ValueError):
+            api_keys.save_keys(self.path, {"smithsonian": "stale"}, expected=snapshot)
+        self.assertEqual(api_keys.load_keys(self.path)["smithsonian"], "new-a")
+
+    def test_busy_key_file_is_not_overwritten(self):
+        from research_store import saved_list_lock
+        api_keys.save_keys(self.path, {"smithsonian": "original"})
+        with saved_list_lock(self.path):
+            with self.assertRaises(OSError):
+                api_keys.save_keys(self.path, {"smithsonian": "new"})
+        self.assertEqual(api_keys.load_keys(self.path)["smithsonian"], "original")
+
     def test_legacy_writer_preserves_keys_from_new_interface(self):
         api_keys.save_keys(self.path, {"europeana": "existing"})
         with patch.object(legacy, "CONFIG_PATH", self.path):
