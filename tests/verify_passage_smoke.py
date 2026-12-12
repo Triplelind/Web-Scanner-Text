@@ -88,9 +88,19 @@ def run():
             finder.open_verifier()
             replacement = finder.verify_window
             assert replacement.token is not old_token
-            gate.set()
-            wait_for(root, lambda: not finder.inbox.empty())
-            root.update()
+            queued = threading.Event()
+            put = finder.inbox.put
+
+            def track_delivery(event):
+                put(event)
+                if event[0] == "verify_passage" and event[1] is old_token:
+                    queued.set()
+
+            with patch.object(finder.inbox, "put", side_effect=track_delivery), \
+                    patch.object(replacement, "finish", wraps=replacement.finish) as finish:
+                gate.set()
+                wait_for(root, lambda: queued.is_set() and finder.inbox.empty())
+                finish.assert_not_called()
             assert "Check the wording" in replacement.feedback.get()
         replacement.destroy()
         app.research_store.update_saved(finder.saved_path, archive)
