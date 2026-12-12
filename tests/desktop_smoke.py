@@ -78,6 +78,18 @@ def run():
             assert action.winfo_ismapped()
             assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
             assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
+        style = app.ttk.Style(root)
+        original_font = style.lookup("TButton", "font")
+        try:
+            style.configure("TButton", font=("TkDefaultFont", 14))
+            root.update()
+            for action in finder.buttons.values():
+                assert action.winfo_ismapped()
+                assert action.winfo_width() >= action.winfo_reqwidth(), action.cget("text")
+                assert action.winfo_rootx() + action.winfo_width() <= action.master.winfo_rootx() + action.master.winfo_width()
+        finally:
+            style.configure("TButton", font=original_font)
+            root.update()
         assert finder.next_button.winfo_width() >= finder.next_button.winfo_reqwidth()
         assert finder.explore_button.winfo_width() >= finder.explore_button.winfo_reqwidth()
         # Each question is editable and leaves the user's source and date choices alone.

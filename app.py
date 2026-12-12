@@ -500,6 +500,8 @@ class App:
         self.verify_button = ttk.Button(right, text="Verify a passage in this Archive record…",
                                         command=self.open_verifier, state="disabled")
         self.verify_button.pack(side="bottom", anchor="w", pady=(5, 0))
+        more_actions = ttk.Frame(right, style="Panel.TFrame")
+        more_actions.pack(side="bottom", fill="x", pady=(4, 0))
         actions = ttk.Frame(right, style="Panel.TFrame")
         actions.pack(side="bottom", fill="x")
         self.buttons = {}
@@ -508,7 +510,8 @@ class App:
                                    ("evidence_url", "Open OCR", lambda: self.open_link("evidence_url")),
                                    ("similar", "Find related", self.related),
                                    ("saved", "Save record", self.toggle_save)):
-            self.buttons[key] = ttk.Button(actions, text=label, command=action, state="disabled")
+            parent = more_actions if key in {"similar", "saved"} else actions
+            self.buttons[key] = ttk.Button(parent, text=label, command=action, state="disabled")
             self.buttons[key].pack(side="left", padx=(0, 4))
         self.search_panel = search_panel
         scroll_area = ttk.Frame(search_panel, style="Panel.TFrame")
